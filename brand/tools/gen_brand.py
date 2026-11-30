@@ -1,7 +1,8 @@
 # Bridger — DA : pistes de logo + hero via OpenAI direct (gpt-image-2.5-sunburst, quality high).
 # Inspiré de ~/Sites/localhost/stardark/tools/gen_da.py. Clé lue à l'exécution dans SAASVIDEO/.env.local (jamais affichée).
 # Journal : brand/journal.jsonl (prompt AVANT, résultat APRÈS chaque appel). Logs sur stderr.
-# Usage : gen_brand.py [job…] [--reprendre]
+# Usage : env -u KIE_API_KEY python3 gen_brand.py [job…] [--lot=v1] [--reprendre] [--openai]
+# Par défaut kie.ai (gpt-image-2 4K) ; --openai = appel OpenAI direct (compte SAASVIDEO sans crédit au 30/11/2026).
 import base64, json, os, sys, time, threading
 from concurrent.futures import ThreadPoolExecutor
 import requests
@@ -80,10 +81,98 @@ def appel(nom, k):
         if 'size' not in msg.lower():
             return
 
+# ---- kie.ai (méthode utilisateur, accord permanent images kie) : gpt-image-2 en 4K -----------------------
+# Clé KIE_API_KEY lue dans SeriesBuilder/.env.local (le KIE_API_KEY du shell est périmé → lancer avec env -u KIE_API_KEY).
+KIE = 'https://api.kie.ai'
+KIE_ENV = '/Users/rubenperez/Sites/localhost/SeriesBuilder/.env.local'
+KIE_MODELE = 'gpt-image-2-text-to-image'
+# 1:1 indispo en 4K → logos en 3:2 puis recadrés carrés avec magick
+RATIO = {n: '3:2' for n in PISTES}; RATIO['hero'] = '16:9'
+
+def cle_kie():
+    for l in open(KIE_ENV):
+        if l.startswith('KIE_API_KEY='):
+            return l.split('=', 1)[1].strip().strip('"').strip("'")
+    raise SystemExit('KIE_API_KEY absente')
+
+def kie_create(k, prompt, ratio):
+    H = {'Authorization': 'Bearer ' + k, 'Content-Type': 'application/json'}
+    last = None
+    for essai in range(5):
+        time.sleep(1.5 * (essai + 1))
+        r = requests.post(f'{KIE}/api/v1/jobs/createTask', headers=H, timeout=60,
+                          json={'model': KIE_MODELE, 'input': {'prompt': prompt, 'aspect_ratio': ratio, 'resolution': '4K'}})
+        d = r.json() if r.content else {}
+        tid = (d.get('data') or {}).get('taskId')
+        if tid:
+            return tid
+        last = d
+        if d.get('code') != 429:
+            break
+    raise RuntimeError(f'createTask: {str(last)[:200]}')
+
+def kie_poll(k, tid, timeout=1500):
+    H = {'Authorization': 'Bearer ' + k}
+    fin = time.time() + timeout
+    while time.time() < fin:
+        time.sleep(8)
+        try:
+            r = requests.get(f'{KIE}/api/v1/jobs/recordInfo', headers=H, params={'taskId': tid}, timeout=30)
+        except requests.RequestException:
+            continue
+        if not r.ok:
+            continue
+        d = r.json().get('data', {}) or {}
+        st = d.get('state') or d.get('status')
+        if st in ('success', 'completed', 'complete', 'done'):
+            res = d.get('resultJson') or {}
+            res = json.loads(res) if isinstance(res, str) else res
+            urls = [u for u in (res.get('resultUrls') or res.get('urls') or [res.get('imageUrl')]) if u]
+            return urls[0] if urls else None, None
+        if st in ('fail', 'failed', 'error', 'cancelled'):
+            return None, d.get('failMsg') or st
+    return None, 'timeout'
+
+def lot_kie(lot, noms):
+    k = cle_kie()
+    fichier = os.path.join(BRAND, f'taches_{lot}.json')
+    taches = json.load(open(fichier)) if os.path.exists(fichier) else {}
+    for n in noms:
+        if n in taches and '--reprendre' in sys.argv:
+            continue
+        prompt = JOBS[n][0]
+        if n in PISTES:
+            prompt += ' The symbol sits small in the exact center of a wide canvas, with large empty margins on all sides (it will be cropped to a square).'
+        log({'nom': n, 'etat': 'depart', 'fournisseur': 'kie', 'modele': KIE_MODELE, 'ratio': RATIO[n], 'prompt': prompt})
+        try:
+            tid = kie_create(k, prompt, RATIO[n])
+        except Exception as e:
+            log({'nom': n, 'etat': 'creation_echec', 'err': str(e)[:200]}); continue
+        taches[n] = {'taskId': tid, 'modele': KIE_MODELE, 'ratio': RATIO[n], 'ts': time.strftime('%Y-%m-%d %H:%M:%S')}
+        json.dump(taches, open(fichier, 'w'), indent=1)   # journal AVANT polling
+        log({'nom': n, 'etat': 'cree', 'taskId': tid})
+    def recup(item):
+        n, t = item
+        out = os.path.join(RAW, n + '.png')
+        if os.path.exists(out) and '--reprendre' in sys.argv:
+            return
+        url, err = kie_poll(k, t['taskId'])
+        if not url:
+            log({'nom': n, 'etat': 'echec', 'taskId': t['taskId'], 'err': err}); return
+        b = requests.get(url, timeout=300).content
+        open(out, 'wb').write(b)
+        log({'nom': n, 'etat': 'ok', 'taskId': t['taskId'], 'octets': len(b)})
+    with ThreadPoolExecutor(6) as ex:
+        list(ex.map(recup, [(n, taches[n]) for n in noms if n in taches]))
+
 if __name__ == '__main__':
-    k = cle()
     noms = [a for a in sys.argv[1:] if not a.startswith('--')] or list(JOBS)
     print('[bridger-da] jobs', noms, file=sys.stderr, flush=True)
-    with ThreadPoolExecutor(6) as ex:
-        list(ex.map(lambda n: appel(n, k), noms))
+    if '--openai' in sys.argv:
+        k = cle()
+        with ThreadPoolExecutor(6) as ex:
+            list(ex.map(lambda n: appel(n, k), noms))
+    else:
+        lot = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--lot=')), 'v1')
+        lot_kie(lot, noms)
     print('[bridger-da] fini', file=sys.stderr, flush=True)
