@@ -1,0 +1,4 @@
+brand/raw/
+.venv*/
+__pycache__/
+.env*

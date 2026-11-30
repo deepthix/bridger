@@ -1,0 +1,12 @@
+[bridger-da] jobs ['logo_a_arche_prompt', 'logo_b_crochets', 'logo_c_pont_levis', 'logo_d_monoligne', 'hero']
+[bridger-da] {"nom": "logo_a_arche_prompt", "etat": "depart", "taille": "1024x1024", "modele": "gpt-image-2.5-sunburst", "ts": "19:24:57"}
+[bridger-da] {"nom": "logo_b_crochets", "etat": "depart", "taille": "1024x1024", "modele": "gpt-image-2.5-sunburst", "ts": "19:24:57"}
+[bridger-da] {"nom": "logo_c_pont_levis", "etat": "depart", "taille": "1024x1024", "modele": "gpt-image-2.5-sunburst", "ts": "19:24:57"}
+[bridger-da] {"nom": "logo_d_monoligne", "etat": "depart", "taille": "1024x1024", "modele": "gpt-image-2.5-sunburst", "ts": "19:24:57"}
+[bridger-da] {"nom": "hero", "etat": "depart", "taille": "1536x1024", "modele": "gpt-image-2.5-sunburst", "ts": "19:24:57"}
+[bridger-da] {"nom": "logo_d_monoligne", "etat": "echec", "taille": "1024x1024", "http": 429, "rid": "req_4fd7004939784be8816efc3179b447eb", "err": "You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.", "ts": "19:24:58"}
+[bridger-da] {"nom": "logo_a_arche_prompt", "etat": "echec", "taille": "1024x1024", "http": 429, "rid": "req_b0bb772adedf464d9e6bc42884cd143b", "err": "You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.", "ts": "19:24:58"}
+[bridger-da] {"nom": "logo_b_crochets", "etat": "echec", "taille": "1024x1024", "http": 429, "rid": "req_72598f52d9234643922f6ca7ca953c3e", "err": "You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.", "ts": "19:24:58"}
+[bridger-da] {"nom": "hero", "etat": "echec", "taille": "1536x1024", "http": 429, "rid": "req_8a338e2cb51c438daea90379cbc76cde", "err": "You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.", "ts": "19:24:59"}
+[bridger-da] {"nom": "logo_c_pont_levis", "etat": "echec", "taille": "1024x1024", "http": 429, "rid": "req_610324488900455e8a1ed5c5a86cc951", "err": "You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.", "ts": "19:24:59"}
+[bridger-da] fini
