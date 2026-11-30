@@ -1,0 +1,29 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><title>Bridger — choix du logo</title>
+<style>
+body{margin:0;background:#0B0E14;color:#E6EAF2;font:15px/1.5 ui-monospace,Menlo,monospace;padding:32px}
+h1{color:#FFB224;margin:0 0 4px}p{color:#8a93a6;margin:0 0 24px}
+.g{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.c{background:#141923;border:1px solid #232A38;border-radius:12px;padding:16px;cursor:pointer}
+.c:hover,.c.on{border-color:#FFB224}
+.big{width:100%;aspect-ratio:1;background-size:300%;background-position:center;border-radius:8px}
+.row{display:flex;align-items:center;gap:14px;margin-top:12px}
+.s{background-size:300%;background-position:center;border-radius:4px;background-color:#0B0E14}
+.l{background:#E6EAF2;border-radius:6px;padding:4px}
+.l .s{filter:invert(1) hue-rotate(180deg)}
+b{color:#FFB224}
+img.h{width:100%;border-radius:12px;margin-top:32px;border:1px solid #232A38}
+</style>
+<h1>Bridger — choix du logo</h1>
+<p>Clique une piste pour la surligner. Chaque carte montre : grand, 64px, 32px (favicon), 16px, et sur fond clair.</p>
+<div class="g" id="g"></div>
+<h1 style="margin-top:40px">Hero</h1>
+<img class="h" src="raw/hero.png">
+<script>
+const P=[['A','logo_a_arche_prompt','Arche entre invites >_ <'],['B','logo_b_crochets','Crochets [ ] + ciseaux'],['C','logo_c_pont_levis','Pont-levis levé'],['D','logo_d_monoligne','Arc coupé entre 2 points']];
+const g=document.getElementById('g');
+for(const[k,f,t]of P){const u=`url(raw/${f}.png)`;const d=document.createElement('div');d.className='c';
+d.innerHTML=`<div class="big" style="background-image:${u}"></div><div class="row"><b>${k}</b> ${t}</div>
+<div class="row">${[64,32,16].map(s=>`<div class="s" style="width:${s}px;height:${s}px;background-image:${u}"></div>`).join('')}
+<div class="l"><div class="s" style="width:32px;height:32px;background-image:${u}"></div></div></div>`;
+d.onclick=()=>{document.querySelectorAll('.c').forEach(x=>x.classList.remove('on'));d.classList.add('on');console.log('[choix] piste',k)};g.appendChild(d)}
+</script>
