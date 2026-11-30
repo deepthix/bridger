@@ -1,0 +1,8 @@
+[
+  {
+    "name": "bridge-inbox",
+    "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/bridger\" watch",
+    "description": "Messages arriving through the Bridger bridge",
+    "when": "on-skill-invoke:bridger"
+  }
+]

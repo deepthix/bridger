@@ -1,4 +1,7 @@
-brand/raw/
-.venv*/
-__pycache__/
+node_modules/
+server/data/
+.DS_Store
+*.log
 .env*
+brand/journal.jsonl
+brand/taches_*.json

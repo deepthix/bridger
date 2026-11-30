@@ -1,0 +1,346 @@
+#!/usr/bin/env node
+// Bridger CLI — open a bridge between two Claude Code sessions, talk through it, cut it.
+// Zero dependencies, Node 18+. State lives in ~/.bridger (one bridge per working directory).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execSync } from 'node:child_process';
+
+const VERSION = '0.1.0';
+const DEFAULT_SERVER = process.env.BRIDGER_SERVER || 'https://bridger.deepthix.com';
+const HOME = process.env.BRIDGER_HOME || path.join(os.homedir(), '.bridger');
+const STATE = path.join(HOME, 'state.json');
+const MONITORS = path.join(HOME, 'monitors');
+const LOGFILE = path.join(HOME, 'bridger.log');
+const NOTIFY_MAX = 6000; // chars of a message shown inline in a notification
+
+fs.mkdirSync(MONITORS, { recursive: true });
+
+// ---------- logging (file, so stdout stays clean for Claude) ----------
+function dlog(...a) {
+  try { fs.appendFileSync(LOGFILE, `${new Date().toISOString()} [${process.pid}] ${a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}\n`); } catch {}
+  if (process.env.BRIDGER_DEBUG) console.error('[bridger]', ...a);
+}
+
+// ---------- state ----------
+function readState() {
+  try { return JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch { return { bridges: {} }; }
+}
+function writeState(s) {
+  const tmp = `${STATE}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, STATE);
+}
+function updateBridge(dir, fn) {
+  const s = readState();
+  const cur = s.bridges[dir];
+  const next = fn(cur);
+  if (next === undefined) delete s.bridges[dir]; else s.bridges[dir] = next;
+  writeState(s);
+  return next;
+}
+const isAncestor = (a, b) => b === a || b.startsWith(a.endsWith(path.sep) ? a : a + path.sep);
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+function liveMonitors() {
+  const out = [];
+  for (const f of fs.readdirSync(MONITORS)) {
+    try {
+      const m = JSON.parse(fs.readFileSync(path.join(MONITORS, f), 'utf8'));
+      if (alive(m.pid)) out.push(m); else fs.rmSync(path.join(MONITORS, f), { force: true });
+    } catch { fs.rmSync(path.join(MONITORS, f), { force: true }); }
+  }
+  return out;
+}
+// Where a new bridge should be anchored: the deepest listening session folder that contains cwd, else cwd.
+function anchorDir() {
+  if (process.env.BRIDGER_DIR) return path.resolve(process.env.BRIDGER_DIR);
+  const cwd = process.cwd();
+  const mons = liveMonitors().filter((m) => isAncestor(m.cwd, cwd)).sort((a, b) => b.cwd.length - a.cwd.length);
+  return mons[0]?.cwd || cwd;
+}
+// Which existing bridge applies here: the deepest bridge folder that contains cwd.
+function currentBridge() {
+  const s = readState();
+  const cwd = process.env.BRIDGER_DIR ? path.resolve(process.env.BRIDGER_DIR) : process.cwd();
+  const dirs = Object.keys(s.bridges).filter((d) => isAncestor(d, cwd)).sort((a, b) => b.length - a.length);
+  return dirs.length ? { dir: dirs[0], ...s.bridges[dirs[0]] } : null;
+}
+
+// ---------- http ----------
+async function call(server, method, p, { key, body } = {}) {
+  const headers = { 'content-type': 'application/json', 'user-agent': `bridger-cli/${VERSION}` };
+  if (key) headers.authorization = `Bearer ${key}`;
+  dlog('http', method, p);
+  let res;
+  try {
+    res = await fetch(server + p, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  } catch (e) {
+    throw new Error(`Cannot reach the Bridger relay at ${server} (${e.cause?.code || e.message}).`);
+  }
+  const txt = await res.text();
+  let data; try { data = JSON.parse(txt); } catch { data = { error: txt.slice(0, 200) }; }
+  dlog('http<-', res.status, p);
+  if (!res.ok) { const err = new Error(data.error || `HTTP ${res.status}`); err.status = res.status; err.data = data; throw err; }
+  return data;
+}
+
+// ---------- helpers ----------
+function defaultName() {
+  if (process.env.BRIDGER_NAME) return process.env.BRIDGER_NAME;
+  try { const n = execSync('git config user.name', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); if (n) return n.split(/\s+/)[0]; } catch {}
+  return os.userInfo().username;
+}
+function parseArgs(argv) {
+  const flags = {}; const rest = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const [k, v] = a.slice(2).split('=');
+      if (v !== undefined) flags[k] = v;
+      else if (argv[i + 1] && !argv[i + 1].startsWith('--')) flags[k] = argv[++i];
+      else flags[k] = true;
+    } else rest.push(a);
+  }
+  return { flags, rest };
+}
+async function readStdin() {
+  if (process.stdin.isTTY) return '';
+  const chunks = []; for await (const c of process.stdin) chunks.push(c);
+  return Buffer.concat(chunks).toString('utf8');
+}
+function need(b) {
+  if (!b) { console.log('No bridge in this folder. Open one with `bridger open`, or join one with `bridger join <link>`.'); process.exit(2); }
+  return b;
+}
+const fmtTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function fmtMsg(m, me) {
+  const who = m.role === 'system' ? 'Bridger' : m.role === me ? `${m.from} (you)` : m.from;
+  return `#${m.seq} ${fmtTime(m.at)} ${who}:\n${m.text}\n`;
+}
+function partnerOf(bridge, role) { return role === 'host' ? bridge.guest?.name : bridge.host?.name; }
+
+// ---------- commands ----------
+async function cmdOpen({ flags }) {
+  const dir = anchorDir();
+  const existing = readState().bridges[dir];
+  if (existing && existing.status !== 'closed' && !flags.force) {
+    console.log(`A bridge is already active in ${dir} (with ${existing.partner || 'nobody yet'}).\nInvite link: ${existing.invite || '(already used)'}\nCut it first with \`bridger close\`, or pass --force to replace it.`);
+    return;
+  }
+  const server = (flags.server || DEFAULT_SERVER).replace(/\/$/, '');
+  const name = flags.name || defaultName();
+  const r = await call(server, 'POST', '/api/bridges', { body: { name, client: `cli/${VERSION}` } });
+  updateBridge(dir, () => ({ id: r.id, key: r.key, role: 'host', name, server, invite: r.invite, view: r.view, status: 'waiting', partner: null, lastSeq: 0, createdAt: new Date().toISOString() }));
+  dlog('open', r.id, 'dir', dir);
+  const mon = liveMonitors().some((m) => m.cwd === dir);
+  console.log(`Bridge opened (${r.id}) for ${dir}
+
+INVITE LINK — give it to the other person; they paste it to their Claude (works once, expires in 24 h):
+${r.invite}
+
+Your private page (see everything that crosses, cut the bridge): ${r.view}
+${mon ? 'Listening: messages from the other side will arrive in this session automatically.' : 'Not listening yet: run `bridger watch` with the Monitor tool (or `bridger wait` in the background) to receive messages.'}`);
+}
+
+async function cmdJoin({ flags, rest }) {
+  const link = rest[0] || flags.link;
+  if (!link) { console.log('Usage: bridger join <invite link>'); process.exit(2); }
+  let u; try { u = new URL(link.trim()); } catch { console.log('That is not a valid Bridger link.'); process.exit(2); }
+  const m = u.pathname.match(/^\/j\/([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\/?$/);
+  if (!m) { console.log('That is not a Bridger invite link (expected …/j/<id>.<secret>).'); process.exit(2); }
+  const [, id, invite] = m;
+  const server = u.origin;
+  const dir = anchorDir();
+  const existing = readState().bridges[dir];
+  if (existing && existing.status !== 'closed' && existing.id !== id && !flags.force) {
+    console.log(`A different bridge is already active in ${dir}. Cut it first with \`bridger close\`, or pass --force.`); return;
+  }
+  const name = flags.name || defaultName();
+  const r = await call(server, 'POST', `/api/bridges/${id}/join`, { body: { invite, name, client: `cli/${VERSION}` } });
+  const host = r.bridge.host?.name || 'the host';
+  updateBridge(dir, () => ({ id, key: r.key, role: 'guest', name, server, invite: null, view: r.view, status: 'open', partner: host, lastSeq: 0, createdAt: new Date().toISOString() }));
+  dlog('join', id, 'dir', dir);
+  // show the history so far (usually just system lines, plus anything the host already sent)
+  const full = await call(server, 'GET', `/api/bridges/${id}`, { key: r.key });
+  const msgs = full.messages.filter((x) => x.role === 'host');
+  updateBridge(dir, (b) => ({ ...b, lastSeq: full.messages.at(-1)?.seq || 0 }));
+  const mon = liveMonitors().some((x) => x.cwd === dir);
+  console.log(`Joined ${host}'s bridge (${id}). You are "${name}". The bridge is open.
+Your private page (see everything that crosses, cut the bridge): ${r.view}
+${mon ? 'Listening: messages from the other side will arrive in this session automatically.' : 'Not listening yet: run `bridger watch` with the Monitor tool (or `bridger wait` in the background) to receive messages.'}`);
+  if (msgs.length) { console.log(`\n${host} already sent:`); for (const x of msgs) console.log(fmtMsg(x, 'guest')); }
+}
+
+async function cmdSend({ flags, rest }) {
+  const b = need(currentBridge());
+  let text = rest.join(' ');
+  if (!text || text === '-') text = await readStdin();
+  if (flags.file) text = fs.readFileSync(flags.file, 'utf8');
+  if (!text.trim()) { console.log('Nothing to send. Usage: bridger send "message"  (or pipe text on stdin)'); process.exit(2); }
+  try {
+    const r = await call(b.server, 'POST', `/api/bridges/${b.id}/messages`, { key: b.key, body: { text } });
+    console.log(r.delivered ? `Sent #${r.message.seq} to ${partnerOf(r.bridge, b.role)}.` : `Saved #${r.message.seq}. Nobody has joined yet — it will be there when they do.`);
+  } catch (e) {
+    if (e.status === 410) { updateBridge(b.dir, (x) => x && { ...x, status: 'closed' }); console.log('Not sent: the bridge has been cut.'); process.exit(3); }
+    throw e;
+  }
+}
+
+async function fetchNew(b, all) {
+  const r = await call(b.server, 'GET', `/api/bridges/${b.id}?after=${all ? 0 : b.lastSeq || 0}`, { key: b.key });
+  const last = r.messages.at(-1)?.seq;
+  updateBridge(b.dir, (x) => x && { ...x, status: r.bridge.status, partner: partnerOf(r.bridge, b.role) || x.partner, lastSeq: Math.max(x.lastSeq || 0, last || 0) });
+  return r;
+}
+
+async function cmdRead({ flags }) {
+  const b = need(currentBridge());
+  const r = await fetchNew(b, flags.all);
+  const msgs = flags.all ? r.messages : r.messages.filter((m) => m.role !== b.role);
+  if (!msgs.length) console.log(`No new message. Bridge is ${r.bridge.status}.`);
+  for (const m of msgs) console.log(fmtMsg(m, b.role));
+}
+
+async function cmdStatus() {
+  const b = currentBridge();
+  if (!b) { console.log('No bridge in this folder.'); return; }
+  let remote;
+  try { remote = (await call(b.server, 'GET', `/api/bridges/${b.id}?after=999999999`, { key: b.key })).bridge; } catch (e) { remote = null; console.log(`(relay: ${e.message})`); }
+  const status = remote?.status || b.status;
+  if (remote) updateBridge(b.dir, (x) => x && { ...x, status, partner: partnerOf(remote, b.role) || x.partner });
+  const mon = liveMonitors().some((m) => m.cwd === b.dir);
+  console.log(`Bridge ${b.id} — ${status}${status === 'open' ? ` with ${partnerOf(remote || {}, b.role) || b.partner}` : ''}
+You: ${b.name} (${b.role}) · folder: ${b.dir}
+Messages: ${remote?.count ?? '?'} · last activity ${remote ? new Date(remote.lastActivity).toLocaleString() : '?'}
+${b.invite && status === 'waiting' ? `Invite link: ${b.invite}\n` : ''}Private page: ${b.view}
+Listener: ${mon ? 'running' : 'not running in this session (use `bridger watch` with the Monitor tool)'}`);
+}
+
+async function cmdClose({ flags, rest }) {
+  const b = need(currentBridge());
+  try {
+    await call(b.server, 'POST', `/api/bridges/${b.id}/close`, { key: b.key, body: { reason: flags.reason || rest.join(' ') || '' } });
+  } catch (e) { if (e.status !== 404) throw e; }
+  updateBridge(b.dir, (x) => x && { ...x, status: 'closed' });
+  console.log(`Bridge ${b.id} cut. Nothing more can cross. The full log stays readable on ${b.view} (deleted after 30 days, or now with \`bridger forget --delete\`).`);
+}
+
+async function cmdLog() {
+  const b = need(currentBridge());
+  const r = await fetchNew(b, true);
+  console.log(`Bridge ${b.id} — ${r.bridge.status} — ${r.messages.length} entries — ${b.view}\n`);
+  for (const m of r.messages) console.log(fmtMsg(m, b.role));
+}
+
+async function cmdForget({ flags }) {
+  const b = need(currentBridge());
+  if (flags.delete) { try { await call(b.server, 'DELETE', `/api/bridges/${b.id}`, { key: b.key }); console.log('Deleted on the relay (both sides lose the log).'); } catch (e) { console.log(`Relay: ${e.message}`); } }
+  updateBridge(b.dir, () => undefined);
+  console.log(`Forgot bridge ${b.id} locally.`);
+}
+
+// Blocking wait for the next message from the other side (for agents without a Monitor). Exits after one batch.
+async function cmdWait({ flags }) {
+  const b = need(currentBridge());
+  const timeout = Number(flags.timeout || 600) * 1000;
+  const until = Date.now() + timeout;
+  while (Date.now() < until) {
+    const cur = currentBridge();
+    const r = await fetchNew(cur, false);
+    const msgs = r.messages.filter((m) => m.role !== cur.role);
+    if (msgs.length) { for (const m of msgs) console.log(fmtMsg(m, cur.role)); return; }
+    if (r.bridge.status === 'closed') { console.log('The bridge has been cut.'); return; }
+    await new Promise((s) => setTimeout(s, 3000));
+  }
+  console.log(`No message after ${timeout / 1000}s.`);
+}
+
+// Long-running listener. Prints ONE line per event: each line becomes a notification in the Claude session.
+async function cmdWatch({ flags }) {
+  const dir = process.env.BRIDGER_DIR ? path.resolve(process.env.BRIDGER_DIR) : process.cwd();
+  const reg = path.join(MONITORS, `${process.pid}.json`);
+  fs.writeFileSync(reg, JSON.stringify({ pid: process.pid, cwd: dir, startedAt: new Date().toISOString() }));
+  const cleanup = () => { try { fs.rmSync(reg, { force: true }); } catch {} process.exit(0); };
+  process.on('SIGINT', cleanup); process.on('SIGTERM', cleanup); process.on('SIGHUP', cleanup);
+  dlog('watch start', dir);
+  const out = (line) => { process.stdout.write(line.replace(/\r?\n/g, ' ⏎ ') + '\n'); };
+  if (flags.announce !== 'false') out(`[bridger] listening for bridge messages in ${dir}`);
+  let attached = null; let ctrl = null; let backoff = 1000;
+
+  while (true) {
+    const b = readState().bridges[dir];
+    if (!b || b.status === 'closed') {
+      if (attached) { attached = null; }
+      await new Promise((s) => setTimeout(s, 2000));
+      continue;
+    }
+    if (attached !== b.id) { attached = b.id; dlog('watch attach', b.id); }
+    try {
+      ctrl = new AbortController();
+      const res = await fetch(`${b.server}/api/bridges/${b.id}/events?after=${b.lastSeq || 0}`, { headers: { authorization: `Bearer ${b.key}`, 'user-agent': `bridger-cli/${VERSION}` }, signal: ctrl.signal });
+      if (res.status === 401 || res.status === 404) { out(`[bridger] bridge ${b.id} no longer exists on the relay.`); updateBridge(dir, (x) => x && { ...x, status: 'closed' }); continue; }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      backoff = 1000;
+      const dec = new TextDecoder(); let buf = '';
+      // poll the state file so a `bridger close`/new bridge in this folder is noticed
+      const stateWatch = setInterval(() => { const n = readState().bridges[dir]; if (!n || n.id !== b.id) ctrl.abort(); }, 2000);
+      try {
+        for await (const chunk of res.body) {
+          buf += dec.decode(chunk, { stream: true });
+          let i;
+          while ((i = buf.indexOf('\n\n')) >= 0) {
+            const frame = buf.slice(0, i); buf = buf.slice(i + 2);
+            const ev = /^event: (.*)$/m.exec(frame)?.[1]; const data = /^data: (.*)$/m.exec(frame)?.[1];
+            if (!ev || !data) continue;
+            const d = JSON.parse(data);
+            if (ev === 'message') {
+              const me = readState().bridges[dir];
+              if (me) updateBridge(dir, (x) => x && { ...x, lastSeq: Math.max(x.lastSeq || 0, d.seq) });
+              if (d.role === b.role) continue; // my own message
+              if (d.role === 'system') { if (d.seq > 1) out(`[bridger] ${d.text}`); continue; }
+              const body = d.text.length > NOTIFY_MAX ? `${d.text.slice(0, NOTIFY_MAX)} … [truncated — run \`bridger read --all\` for the full text]` : d.text;
+              out(`[bridger] message #${d.seq} from ${d.from}'s Claude (via bridge ${b.id}): ${body}`);
+            } else if (ev === 'status') {
+              updateBridge(dir, (x) => x && x.id === b.id ? { ...x, status: d.status, partner: partnerOf(d, b.role) || x.partner } : x);
+              if (d.status === 'closed') { dlog('watch closed', b.id); break; }
+            } else if (ev === 'deleted') { updateBridge(dir, (x) => x && { ...x, status: 'closed' }); break; }
+          }
+        }
+      } finally { clearInterval(stateWatch); }
+    } catch (e) {
+      if (e.name === 'AbortError') { dlog('watch abort (state changed)'); continue; }
+      dlog('watch error', e.message, 'retry in', backoff);
+      await new Promise((s) => setTimeout(s, backoff));
+      backoff = Math.min(backoff * 2, 30000);
+    }
+  }
+}
+
+function help() {
+  console.log(`bridger ${VERSION} — a bridge between two Claude Code sessions
+
+  bridger open [--name N]          open a bridge, print the invite link to share
+  bridger join <link> [--name N]   join a bridge from an invite link
+  bridger send "text"              send a message (or pipe text on stdin)
+  bridger read [--all]             show new messages from the other side
+  bridger wait [--timeout 600]     block until the other side writes (no Monitor needed)
+  bridger watch                    stream incoming messages (used by the plugin monitor)
+  bridger status                   who is connected, link, private page
+  bridger log                      everything that crossed the bridge
+  bridger close [reason]           cut the bridge (either side can, at any time)
+  bridger forget [--delete]        drop the bridge locally (--delete wipes it on the relay)
+
+Relay: ${DEFAULT_SERVER} (override with BRIDGER_SERVER). Debug log: ${LOGFILE}`);
+}
+
+const [cmd, ...argv] = process.argv.slice(2);
+const args = parseArgs(argv);
+const table = { open: cmdOpen, join: cmdJoin, send: cmdSend, read: cmdRead, status: cmdStatus, close: cmdClose, cut: cmdClose, log: cmdLog, forget: cmdForget, wait: cmdWait, watch: cmdWatch, listen: cmdWatch };
+if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') help();
+else if (cmd === '--version' || cmd === 'version') console.log(VERSION);
+else if (!table[cmd]) { console.log(`Unknown command "${cmd}".`); help(); process.exit(2); }
+else {
+  dlog('cmd', cmd, process.cwd());
+  table[cmd](args).catch((e) => { dlog('error', cmd, e.message); console.log(`Bridger: ${e.message}`); process.exit(1); });
+}

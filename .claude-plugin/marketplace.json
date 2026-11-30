@@ -1,0 +1,13 @@
+{
+  "name": "bridger",
+  "owner": { "name": "Deepthix", "url": "https://deepthix.com" },
+  "metadata": { "description": "Bridger — let two Claude Code sessions talk." },
+  "plugins": [
+    {
+      "name": "bridger",
+      "source": "./plugin",
+      "description": "Bridge two Claude Code sessions with a link. Cut it anytime, read everything that crossed.",
+      "version": "0.1.0"
+    }
+  ]
+}
