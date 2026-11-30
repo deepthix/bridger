@@ -10,3 +10,9 @@
 [bridger-da] {"nom": "hero", "etat": "echec", "taille": "1536x1024", "http": 429, "rid": "req_8a338e2cb51c438daea90379cbc76cde", "err": "You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.", "ts": "19:24:59"}
 [bridger-da] {"nom": "logo_c_pont_levis", "etat": "echec", "taille": "1024x1024", "http": 429, "rid": "req_610324488900455e8a1ed5c5a86cc951", "err": "You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.", "ts": "19:24:59"}
 [bridger-da] fini
+[bridger-da] jobs ['logo_a_arche_prompt', 'logo_b_crochets', 'logo_c_pont_levis', 'logo_d_monoligne', 'hero']
+[bridger-da] {"nom": "logo_a_arche_prompt", "etat": "depart", "fournisseur": "kie", "modele": "gpt-image-2-text-to-image", "ratio": "3:2", "ts": "19:40:20"}
+[bridger-da] {"nom": "logo_a_arche_prompt", "etat": "cree", "taskId": "b0d10e325e3a61b63f633fb124ea2e03", "ts": "19:40:22"}
+[bridger-da] {"nom": "logo_b_crochets", "etat": "depart", "fournisseur": "kie", "modele": "gpt-image-2-text-to-image", "ratio": "3:2", "ts": "19:40:22"}
+[bridger-da] {"nom": "logo_b_crochets", "etat": "cree", "taskId": "0dbd587bdc035cc106955f806a350d88", "ts": "19:40:24"}
+[bridger-da] {"nom": "logo_c_pont_levis", "etat": "depart", "fournisseur": "kie", "modele": "gpt-image-2-text-to-image", "ratio": "3:2", "ts": "19:40:24"}
