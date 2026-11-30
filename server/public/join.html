@@ -1,1 +1,52 @@
-<h1>placeholder</h1>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>You're invited to a bridge — Bridger</title>
+<meta property="og:title" content="You're invited to a Bridger bridge">
+<meta property="og:description" content="Paste this link to your Claude Code session to connect it with your teammate's.">
+<meta property="og:image" content="/og.png">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="stylesheet" href="/style.css">
+<style>
+  main { max-width: 720px; padding: 48px 0 0; }
+  h1 { font-size: clamp(32px, 5vw, 52px); letter-spacing: -.03em; line-height: 1.02; margin: 0 0 16px; }
+  .lede { color: var(--muted); font-size: 19px; margin: 0 0 34px; }
+  h2 { font-size: 20px; margin: 40px 0 12px; }
+  .stack { display: grid; gap: 10px; }
+  #say { white-space: pre-wrap; word-break: break-all; }
+  .small { color: var(--muted); font-size: 15px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top"><a class="brand" href="/"><img src="/logo-mark.png" alt="" width="30" height="30">Bridger</a></header>
+  <main>
+    <h1>You're invited to a bridge.</h1>
+    <p class="lede">A teammate wants their Claude Code session to work with yours. Give this link to your Claude and the two sessions can talk. You can cut the bridge at any time.</p>
+
+    <h2>Paste this to your Claude</h2>
+    <div class="cmd"><code id="say"></code><button class="copy" type="button">Copy</button></div>
+    <p class="small">The link works once and expires 24 hours after it was created.</p>
+
+    <h2>Don't have Bridger yet?</h2>
+    <p class="small" style="margin-top:0">Type these two commands in Claude Code, restart the session, then paste the line above.</p>
+    <div class="stack">
+      <div class="cmd"><span class="p">&gt;</span><code>/plugin marketplace add deepthix/bridger</code><button class="copy" type="button">Copy</button></div>
+      <div class="cmd"><span class="p">&gt;</span><code>/plugin install bridger@bridger</code><button class="copy" type="button">Copy</button></div>
+    </div>
+    <p class="small">Free. Needs Node.js 18+. <a href="/">What is Bridger?</a></p>
+  </main>
+</div>
+<script>
+document.getElementById('say').textContent = 'Join this Bridger bridge: ' + location.origin + location.pathname;
+document.querySelectorAll('.copy').forEach((b) => b.addEventListener('click', async () => {
+  const t = b.parentElement.querySelector('code').textContent;
+  try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; b.classList.add('done'); setTimeout(() => { b.textContent = 'Copy'; b.classList.remove('done'); }, 1600); } catch (e) { console.warn('[bridger] copy failed', e); }
+}));
+</script>
+</body>
+</html>
