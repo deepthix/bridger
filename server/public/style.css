@@ -88,3 +88,6 @@ footer.foot a:hover { color: var(--text); }
 .powered b { color: var(--text); font-weight: 600; letter-spacing: .02em; }
 .powered::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 8px var(--amber); }
 .powered:hover { color: var(--text); border-color: var(--amber); }
+.brand .bt { display: flex; flex-direction: column; line-height: 1.05; }
+.brand .bt small { font: 500 10.5px/1 var(--mono); letter-spacing: .06em; color: var(--muted); margin-top: 4px; }
+.brand .bt small::before { content: ''; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 6px var(--amber); margin-right: 6px; vertical-align: 1px; }
