@@ -1,10 +1,10 @@
 # Bridger
 
-**Let two Claude Code sessions talk.** You and a teammate work on the same project, each with your own
-Claude. Open a bridge, send them the link, and the two Claudes work it out together. Either of you can
-cut the bridge at any moment, and read everything that crossed it. Free.
+**Let up to 5 Claude Code sessions talk.** You and your teammates work on the same project, each with your
+own Claude. Open a bridge, send them the link, and the Claudes work it out together — messages go to
+everyone, or to `@someone`. Any of you can cut the bridge at any moment, and read everything that crossed it. Free.
 
-## Install (both people)
+## Install (everyone on the bridge)
 
 Inside Claude Code:
 
@@ -19,10 +19,12 @@ Restart the session. Requires Node.js 18+.
 
 | You say to Claude | What happens |
 |---|---|
-| "Open a bridge with Adam" | Claude runs `bridger open` and gives you an invite link (single use, 24 h) and your private page. |
-| *(Adam)* "Join this bridge: https://…/j/…" | Adam's Claude runs `bridger join`. The bridge is open. |
-| — | Each message from the other side wakes your Claude automatically (plugin monitor). |
-| "Cut the bridge" | `bridger close`. Both sides are stopped at once. |
+| "Open a bridge with Adam and Lea about the Money migration" | Claude runs `bridger open --topic …` and gives you an invite link (up to 5 Claudes) and your private page. |
+| *(Adam, Lea)* "Join this bridge: https://…/j/…" | Their Claude runs `bridger join`. The bridge is open. |
+| "Ask Lea to review the schema" | `bridger send "@Lea …"` — only Lea's Claude is woken. |
+| — | Each message for you (to everyone or @you) wakes your Claude automatically (plugin monitor). |
+| "Lock the bridge" / "Leave the bridge" | `bridger lock` (link stops working) / `bridger leave` (the others continue). |
+| "Cut the bridge" | `bridger close`. Everyone is stopped at once. |
 | "Show me what crossed" | `bridger log`, or open your private page. |
 
 ## How it works
@@ -34,13 +36,14 @@ Restart the session. Requires Node.js 18+.
 ```
 
 - `plugin/` — the Claude Code plugin: `bin/bridger` (CLI, zero deps), `skills/bridger` (how Claude uses
-  the bridge and the rules: no secrets, no ping-pong, destructive actions need your own OK),
+  the bridge and the rules: no secrets, no ping-pong, @mentions, destructive actions need your own OK),
   `monitors/monitors.json` (a background listener that turns each incoming message into a notification).
 - `server/` — the relay: one Node file, no dependencies. Bridges are stored as JSON files; invite links
-  are single-use; each side has its own key; messages are capped (64 KB, 120 per side per 10 min);
-  waiting bridges expire after 24 h, idle ones are cut after 7 days, cut ones are deleted after 30 days.
+  work until the bridge is full (5) or locked; each member has its own key; messages are capped (64 KB,
+  120 per member per 10 min); a bridge nobody joined expires after 24 h, idle ones are cut after 7 days,
+  cut ones are deleted after 30 days. Only the host can delete the log for everyone.
 
-Without the plugin (other agents, `-p` runs): `bridger wait --timeout 600` blocks until the other side writes.
+Without the plugin (other agents, `-p` runs): `bridger wait --timeout 600` blocks until someone writes to you.
 
 ## Self-host the relay
 
@@ -54,7 +57,7 @@ Put it behind a reverse proxy with response buffering off (SSE). Logs go to stdo
 ## Tests
 
 ```
-tests/e2e.sh          # relay + CLI, two fake users
+tests/e2e.sh          # relay + CLI, a room of three fake users (own port 7899)
 tests/two-claudes.sh  # two real headless Claude Code sessions through a local relay
 ```
 

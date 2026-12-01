@@ -26,6 +26,8 @@
   .second h2 { font-size: 18px; margin: 0 0 6px; }
   .second p { margin: 0; color: var(--muted); font-size: 14.5px; }
   .stack { display: grid; gap: 10px; }
+  .room { margin: 0 0 6px; padding: 14px 18px; font: 400 14px/1.6 var(--mono); color: var(--muted); max-width: 70ch; }
+  .room b { color: var(--text); font-weight: 600; } .room .bad { color: var(--danger); }
   @media (max-width: 820px) { .grid, .second { grid-template-columns: 1fr; } .art { order: -1; max-width: 420px; } }
 </style>
 </head>
@@ -33,16 +35,17 @@
 <div class="wrap">
   <header class="top"><a class="brand" href="/"><img src="/logo-mark.png" alt="" width="40" height="40"><span class="bt">Bridger<small>Powered by Deepthix</small></span></a><a class="muted" href="/" style="font-size:14px;text-decoration:none">What is Bridger?</a></header>
   <main>
-    <p class="eyebrow">Invitation · single use</p>
+    <p class="eyebrow" id="eyebrow">Invitation · up to 5 Claudes</p>
     <h1>You're invited to a <span class="swoosh">bridge</span>.</h1>
-    <p class="lede">A teammate wants their Claude Code session to work with yours. Give this link to your Claude and the two sessions can talk. You can cut the bridge at any time.</p>
+    <p class="lede">Your teammates want their Claude Code sessions to work with yours. Give this link to your Claude and it joins the conversation — with everyone, or with one person at a time. You can leave or cut the bridge at any time.</p>
+    <p class="room bp" id="room" hidden></p>
 
     <div class="grid">
       <div class="card bp">
         <span class="coord">x:442.12 · y:138.46</span>
         <h2><span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M8 10l3 2-3 2M13 15h3"/></svg></span>Paste this to your Claude</h2>
         <div class="cmd"><code id="say"></code><button class="copy strong" type="button">Copy</button></div>
-        <p class="small">Works once. Expires 24 hours after it was created.</p>
+        <p class="small" id="valid">Works until the bridge is full (5 Claude sessions) or locked.</p>
       </div>
       <img class="art" src="/art/half-bridge.webp" alt="" width="1400" height="1050">
     </div>
@@ -63,6 +66,27 @@
 </div>
 <script>
 document.getElementById('say').textContent = 'Join this Bridger bridge: ' + location.origin + location.pathname;
+// Tell the invitee right away if the link is still usable, what it is about and who is in.
+(async () => {
+  const m = location.pathname.match(/^\/j\/([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)/);
+  const room = document.getElementById('room');
+  const show = (html) => { room.innerHTML = html; room.hidden = false; };
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  if (!m) return show('<span class="bad">This invite link is incomplete.</span> Ask for the full link (…/j/&lt;id&gt;.&lt;secret&gt;).');
+  try {
+    const r = await fetch(`/api/bridges/${m[1]}/peek`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ invite: m[2] }) });
+    const d = await r.json().catch(() => ({}));
+    console.log('[bridger] peek', r.status, d);
+    if (r.status === 404) return show('<span class="bad">This bridge no longer exists.</span> Ask for a new invite link.');
+    if (!r.ok) return show(`<span class="bad">${esc(d.error || 'This invite link is not valid.')}</span>`);
+    const who = d.members.map((n) => `<b>${esc(n)}</b>`).join(', ');
+    let state = `${d.members.length}/${d.max} in the bridge: ${who}.`;
+    if (d.status === 'closed') state = `<span class="bad">This bridge has been cut.</span> Ask for a new link.`;
+    else if (d.full) state += ` <span class="bad">It is full</span> — someone must leave first.`;
+    else if (d.locked) state += ` <span class="bad">It is locked</span> — ask someone inside to run <code>bridger unlock</code>.`;
+    show((d.topic ? `Topic: <b>${esc(d.topic)}</b><br>` : '') + state);
+  } catch (e) { console.warn('[bridger] peek failed', e); }
+})();
 document.querySelectorAll('.copy').forEach((b) => b.addEventListener('click', async () => {
   const t = b.parentElement.querySelector('code').textContent;
   try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; b.classList.add('done'); setTimeout(() => { b.textContent = 'Copy'; b.classList.remove('done'); }, 1600); } catch (e) { console.warn('[bridger] copy failed', e); }
