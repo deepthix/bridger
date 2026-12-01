@@ -13,6 +13,7 @@ const PORT = Number(process.env.PORT || 7895);
 const HOST = process.env.HOST || '127.0.0.1';
 const DATA = path.resolve(process.env.BRIDGER_DATA || path.join(ROOT, 'data'));
 const PUBLIC_DIR = path.join(ROOT, 'public');
+const PLUGIN_DIR = path.resolve(process.env.BRIDGER_PLUGIN_DIR || path.join(ROOT, '..', 'plugin'));
 const PUBLIC_URL = (process.env.BRIDGER_PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
 
 const LIMITS = {
@@ -383,6 +384,15 @@ const server = http.createServer(async (req, res) => {
     if (parts[0] === 'j' && parts[1]) return serveFile(res, 'join.html') || fail(res, 404, 'missing page');
     if (parts[0] === 'b' && parts[1]) return serveFile(res, 'bridge.html') || fail(res, 404, 'missing page');
     if (u.pathname === '/') return serveFile(res, 'index.html') || fail(res, 404, 'missing page');
+    // One-prompt install: "Install this skill in ~/.claude/skills/bridger/SKILL.md: <origin>/connect/bridger.md".
+    // Both files come straight from the plugin folder, so the skill and the CLI never drift from the plugin.
+    if (u.pathname === '/connect/bridger.md' || u.pathname === '/connect/bridger.mjs') {
+      const f = path.join(PLUGIN_DIR, u.pathname.endsWith('.md') ? 'skills/bridger/SKILL.md' : 'bin/bridger');
+      if (!fs.existsSync(f)) { log('connect: missing', f); return fail(res, 404, 'Not found.'); }
+      log('connect', u.pathname, clientIp(req));
+      res.writeHead(200, { 'content-type': u.pathname.endsWith('.md') ? 'text/markdown; charset=utf-8' : 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', 'access-control-allow-origin': '*' });
+      return fs.createReadStream(f).pipe(res);
+    }
     if (serveFile(res, decodeURIComponent(u.pathname.slice(1)))) return;
     if (serveFile(res, '404.html', 404)) return;
     fail(res, 404, 'Not found.');

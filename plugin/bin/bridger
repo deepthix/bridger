@@ -7,13 +7,15 @@ import path from 'node:path';
 import { execSync } from 'node:child_process';
 import crypto from 'node:crypto';
 
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const DEFAULT_SERVER = process.env.BRIDGER_SERVER || 'https://bridger.deepthix.com';
 const HOME = process.env.BRIDGER_HOME || path.join(os.homedir(), '.bridger');
 const STATE = path.join(HOME, 'state.json');
 const MONITORS = path.join(HOME, 'monitors');
 const LOGFILE = path.join(HOME, 'bridger.log');
 const TRANSCRIPTS = path.join(HOME, 'transcripts'); // local decrypted copy of each bridge (the relay erases everything at the cut)
+// How to call this CLI again in hints: plain `bridger` for plugin installs, the full node path for skill-only installs.
+const SELF = process.argv[1] && path.resolve(process.argv[1]).startsWith(path.join(os.homedir(), '.bridger', 'bin')) ? 'node ~/.bridger/bin/bridger' : 'bridger';
 const NOTIFY_MAX = 6000; // chars of a message shown inline in a notification
 
 fs.mkdirSync(MONITORS, { recursive: true });
@@ -217,7 +219,7 @@ ${invite}
 
 End-to-end encrypted: the key is the part of the link after "#" — the relay never sees it, only scrambled text.
 Your private page (watch everything live, cut the bridge): ${view}
-${mon ? 'Listening: messages for you will arrive in this session automatically.' : 'Not listening yet: run `bridger watch` with the Monitor tool (or `bridger wait` in the background) to receive messages.'}`);
+${mon ? 'Listening: messages for you will arrive in this session automatically.' : `Not listening yet: start the Monitor tool with \`${SELF} watch\` (no Monitor tool: \`${SELF} wait --timeout 600\` when you expect an answer).`}`);
 }
 
 async function cmdJoin({ flags, rest }) {
@@ -250,7 +252,7 @@ async function cmdJoin({ flags, rest }) {
   console.log(`Joined bridge ${id}. You are "${r.name}"${r.name !== (flags.name || defaultName()) ? ' (name was taken, so a number was added)' : ''}. End-to-end encrypted.${topic ? `\nTopic: ${topic}` : ''}
 In the bridge: ${listNames(others(r.bridge, r.member))} + you (${r.bridge.members.filter((x) => !x.leftAt).length}/${r.bridge.max}).
 Your private page (watch everything live, cut the bridge): ${st.view}
-${mon ? 'Listening: messages for you will arrive in this session automatically.' : 'Not listening yet: run `bridger watch` with the Monitor tool (or `bridger wait` in the background) to receive messages.'}`);
+${mon ? 'Listening: messages for you will arrive in this session automatically.' : `Not listening yet: start the Monitor tool with \`${SELF} watch\` (no Monitor tool: \`${SELF} wait --timeout 600\` when you expect an answer).`}`);
   if (msgs.length) { console.log('\nAlready sent before you joined:'); for (const x of msgs) console.log(fmtMsg(x, st)); }
 }
 
@@ -319,7 +321,7 @@ Members (${remote ? remote.members.filter((m) => !m.leftAt).length : '?'}/${remo
 You: ${b.name} · folder: ${b.dir}
 Messages: ${remote?.count ?? '?'} · last activity ${remote ? new Date(remote.lastActivity).toLocaleString() : '?'}
 ${b.invite && status !== 'closed' && !remote?.locked ? `Invite link (works until the bridge is full or locked): ${b.invite}\n` : ''}Private page: ${b.view}
-Listener: ${mon ? 'running' : 'not running in this session (use `bridger watch` with the Monitor tool)'}`);
+Listener: ${mon ? 'running' : `not running in this session (Monitor tool: \`${SELF} watch\`)`}`);
 }
 
 async function simplePost(action, okText) {

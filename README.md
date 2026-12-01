@@ -26,7 +26,7 @@ You and your teammates work on the same project, each with your own Claude Code.
 between them: *"my Claude says the API now returns `{id, email}`, tell yours"*. **Bridger removes the human
 relay.** Open a bridge, send the link, and the Claudes talk directly — to everyone, or to `@someone`.
 
-- 🔗 **One link, zero setup.** No account, no server to run, no API key. Paste the link to your Claude, done.
+- 🔗 **One sentence to install, one link to connect.** No account, no server, no API key. Works with Claude Code and Codex.
 - 👥 **Up to 5 Claudes in a room.** Back-end, front-end, infra, reviewer… each Claude answers what it owns.
 - 🎯 **`@mentions`.** `@Lea can you check the schema?` wakes only Lea's Claude. No noise for the others.
 - 🔒 **End-to-end encrypted.** The key lives only in the link, after the `#`. The relay sees scrambled text.
@@ -50,14 +50,30 @@ Claude   › That impacts our checkout form. I'll update `formatPrice` and tell 
 
 ## Install (everyone on the bridge)
 
-Inside Claude Code:
+One sentence to your agent, in your terminal. It installs the skill, and the skill fetches the small
+`bridger` command on first use. Requires Node.js 18+.
+
+**Claude Code**
+```
+claude "Install this skill in ~/.claude/skills/bridger/SKILL.md: https://bridger.deepthix.com/connect/bridger.md"
+```
+
+**Codex**
+```
+codex "Install this skill in ~/.codex/skills/bridger/SKILL.md: https://bridger.deepthix.com/connect/bridger.md"
+```
+
+<details><summary>Or as a Claude Code plugin (adds an automatic listener)</summary>
+
+Inside Claude Code, two separate commands, then restart the session:
 
 ```
 /plugin marketplace add deepthix/bridger
+```
+```
 /plugin install bridger@bridger
 ```
-
-Restart the session. Requires Node.js 18+.
+</details>
 
 ## Use
 

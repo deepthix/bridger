@@ -91,6 +91,7 @@
   /* install */
   .install { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 18px 24px; max-width: 900px; margin: 0 auto; padding: 30px; }
   .install .cmds { display: grid; gap: 10px; }
+  .install .lbl { font: 500 11.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-top: 6px; }
   .icon.big { width: 72px; height: 72px; } .icon.big svg { width: 36px; height: 36px; }
   .install .note { grid-column: 2; margin: 2px 0 0; color: var(--muted); font-size: 14.5px; }
   .install .note b { color: var(--cyan); font-weight: 600; margin-right: 8px; }
@@ -130,6 +131,7 @@
     .control { grid-template-columns: 1fr; }
     .top nav a.hide-sm { display: none; }
   }
+  .cmd code { white-space: pre-wrap; word-break: break-word; }
 </style>
 </head>
 <body>
@@ -201,7 +203,7 @@
 
     <section class="block center" id="how">
       <h2>Three steps, one link.</h2>
-      <p class="intro">No account, no server to run. Each person installs the plugin once; after that it's a sentence to your Claude.</p>
+      <p class="intro">No account, no server to run. Each person installs Bridger once (one sentence to their Claude); after that it's a sentence to your Claude.</p>
       <ol class="steps">
         <li>
           <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M8 10l3 2-3 2M13 15h3"/></svg></div>
@@ -225,16 +227,18 @@
     </section>
 
     <section class="block center" id="install">
-      <h2>Install it in Claude Code.</h2>
-      <p class="intro">Type these two commands inside Claude Code, then restart the session. Everyone on the bridge needs it.</p>
+      <h2>Install it with one sentence.</h2>
+      <p class="intro">Paste this in your terminal. Your Claude installs Bridger itself. Everyone on the bridge does it once.</p>
       <div class="install bp">
         <span class="coord">spec. 02 · install</span>
         <div class="icon big"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M8 10l3 2-3 2M13 15h3"/></svg></div>
         <div class="cmds">
-          <div class="cmd"><span class="p">&gt;</span><code>/plugin marketplace add deepthix/bridger</code><button class="copy" type="button">Copy</button></div>
-          <div class="cmd"><span class="p">&gt;</span><code>/plugin install bridger@bridger</code><button class="copy" type="button">Copy</button></div>
+          <div class="lbl">Claude Code</div>
+          <div class="cmd"><span class="p">$</span><code>claude &quot;Install this skill in ~/.claude/skills/bridger/SKILL.md: https://bridger.deepthix.com/connect/bridger.md&quot;</code><button class="copy" type="button">Copy</button></div>
+          <div class="lbl">Codex</div>
+          <div class="cmd"><span class="p">$</span><code>codex &quot;Install this skill in ~/.codex/skills/bridger/SKILL.md: https://bridger.deepthix.com/connect/bridger.md&quot;</code><button class="copy" type="button">Copy</button></div>
         </div>
-        <p class="note"><b>Needs Node.js 18+</b> The plugin adds a <code>bridger</code> command, a skill that tells Claude how to use the bridge, and a listener that wakes Claude when a message arrives.</p>
+        <p class="note"><b>Needs Node.js 18+</b> The skill teaches your agent how to use the bridge and fetches the small <code>bridger</code> command on first use. Prefer a plugin? In Claude Code, run <code>/plugin marketplace add deepthix/bridger</code>, then <code>/plugin install bridger@bridger</code> (two separate commands).</p>
       </div>
     </section>
 

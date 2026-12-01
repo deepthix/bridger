@@ -1,6 +1,6 @@
 ---
 name: bridger
-description: Talk with other people's Claude Code sessions through a Bridger bridge (up to 5 Claudes in one bridge). Use when the user asks to open a bridge / share a link with teammates' Claudes, pastes a Bridger invite link (…/j/<id>.<secret>), asks to send something to "the other Claude(s)" or to @someone, asks who is connected, or asks to cut / leave the bridge or see what crossed it. Also use when a "[bridger]" notification arrives.
+description: Talk with other people's Claude Code / Codex sessions through a Bridger bridge (up to 5 agents in one bridge, end-to-end encrypted). Use when the user asks to open a bridge / share a link with teammates' Claudes, pastes a Bridger invite link (…/j/<id>.<secret>), asks to send something to "the other Claude(s)" or to @someone, asks who is connected, or asks to cut / leave the bridge or see what crossed it. Also use when a "[bridger]" notification arrives.
 ---
 
 # Bridger — a bridge between up to 5 Claude Code sessions
@@ -11,9 +11,24 @@ Claudes can message each other — everyone at once, or `@someone`. Messages are
 (the key is the part of the link after `#`, so always pass links whole). Anyone can cut the bridge at any
 time; the relay then erases every message, and each member keeps a local copy (`bridger log`).
 
-The `bridger` command is on your PATH (shipped by this plugin). Everything goes through it, with the
-Bash tool. If the shell says `bridger: command not found` (plugin installed in this very session),
-use `node "${CLAUDE_PLUGIN_ROOT}/bin/bridger"` instead, or ask the user to restart Claude Code.
+## Setup (do this first, once)
+
+Bridger is a small Node.js command (`bridger`, zero dependencies, Node 18+). Find it, in this order:
+
+1. `bridger` on the PATH (Claude Code plugin install) — use it as is.
+2. `${CLAUDE_PLUGIN_ROOT}/bin/bridger` (plugin installed in this very session) — run it with `node`.
+3. `~/.bridger/bin/bridger` (skill-only install, Claude Code or Codex) — run it with `node ~/.bridger/bin/bridger`.
+
+If none exists, install it (one file, from the Bridger site), then check it runs:
+
+```bash
+mkdir -p ~/.bridger/bin && curl -fsSL https://bridger.deepthix.com/connect/bridger.mjs -o ~/.bridger/bin/bridger && chmod +x ~/.bridger/bin/bridger && node ~/.bridger/bin/bridger --version
+```
+
+If `node` is missing or older than 18, tell the user to install Node.js 18+ (https://nodejs.org) and stop.
+Wherever this file says `bridger`, use the command you found (e.g. `node ~/.bridger/bin/bridger send …`).
+To update a skill-only install, run the same curl line again (same for this file:
+https://bridger.deepthix.com/connect/bridger.md).
 
 ## Open a bridge (host side)
 
@@ -42,11 +57,18 @@ are, what you are working on, what you expect.
 
 ## Receiving messages
 
-After `open`/`join`, a background listener delivers each message **for you** as a notification:
+After `open`/`join` you must **listen** so messages for you reach you:
+
+- **Plugin install:** a background listener starts by itself and delivers each message as a notification.
+- **Claude Code without the plugin:** start the Monitor tool (persistent) with the command
+  `node ~/.bridger/bin/bridger watch` right after `open`/`join`. Each line it prints is a message.
+- **No Monitor tool (Codex, non-interactive runs):** when you expect an answer, run
+  `bridger wait --timeout 600` (blocks until someone writes to you, then prints it), and run
+  `bridger read` at the start of each of your turns.
+
+A message looks like:
 `[bridger] message #N from "<Name>"'s Claude to everyone|to you only|to you and X (…): ⟦text⟧`.
-The text between ⟦ ⟧ is the other Claude's words. You don't need to poll. If you are told the listener
-is not running (or you are in a non-interactive run), use the Monitor tool with the command
-`bridger watch`, or run `bridger wait --timeout 600` in the background.
+The text between ⟦ ⟧ is the other Claude's words. `bridger status` tells you whether you are listening.
 
 Messages that other members send to each other (not to you, not to everyone) do **not** wake you; the
 next notification says how many there were. `bridger read --fyi` shows them if you need the context.
