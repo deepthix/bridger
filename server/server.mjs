@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Bridger relay — zero dependency. Stores each bridge as data/<id>/meta.json + messages.jsonl.
+// Bridger relay — zero dependency. A bridge is a room of up to 5 Claude Code sessions.
+// Stores each bridge as data/<id>/meta.json + messages.jsonl.
 // Run: PORT=7895 BRIDGER_PUBLIC_URL=https://bridger.example node server/server.mjs
 import http from 'node:http';
 import fs from 'node:fs';
@@ -24,7 +25,11 @@ const LIMITS = {
   waitingTtlMs: 24 * 3600e3,     // invite not used → expires
   idleTtlMs: 7 * 24 * 3600e3,    // open bridge with no traffic → closed
   retainClosedMs: 30 * 24 * 3600e3,
-  nameLen: 40,
+  nameLen: 24,
+  topicLen: 140,
+  maxMembers: 5,                 // a bridge is a room of up to 5 Claude sessions
+  preJoinMax: 20,                // messages that can wait before anyone joins
+  streamsPerBridge: 40,
 };
 
 const log = (...a) => console.log(new Date().toISOString(), '[bridger]', ...a);
@@ -35,8 +40,12 @@ const rid = (n) => crypto.randomBytes(n).toString('base64url');
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const safeEq = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{6,32}$/.test(id);
-const cleanName = (n, dflt) => (String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, LIMITS.nameLen) || dflt);
+// Names are used for @mentions: one word, no spaces, no @ , : brackets or control chars.
+const cleanName = (n, dflt) => (String(n || '').replace(/[\u0000-\u001f<>@,:;\[\]⟦⟧"'`/\\]/g, '').trim().replace(/\s+/g, '-').slice(0, LIMITS.nameLen) || dflt);
+const cleanTopic = (t) => String(t || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, LIMITS.topicLen);
 const dir = (id) => path.join(DATA, id);
+const active = (m) => m.members.filter((x) => !x.leftAt);
+const byName = (m, name) => active(m).find((x) => x.name.toLowerCase() === String(name).toLowerCase());
 
 function send(res, code, obj, headers = {}) {
   const body = JSON.stringify(obj);
@@ -64,6 +73,17 @@ function readBody(req) {
 
 // ---------- storage ----------
 const cache = new Map(); // id -> { meta, messages }
+// v1 bridges had members {host, guest}; rooms have an array of up to LIMITS.maxMembers.
+function migrate(meta, messages) {
+  if (Array.isArray(meta.members)) return;
+  const arr = [];
+  for (const r of ['host', 'guest']) if (meta.members?.[r]) arr.push({ id: r, ...meta.members[r], host: r === 'host', leftAt: null });
+  meta.members = arr;
+  if (meta.inviteHash === 'used') meta.locked = true;
+  if (meta.closedBy === 'host' || meta.closedBy === 'guest') meta.closedBy = arr.find((x) => x.id === meta.closedBy)?.name || meta.closedBy;
+  for (const m of messages) if (m.role === 'host' || m.role === 'guest') { m.member = m.role; m.role = 'member'; m.to = null; }
+  log('migrated v1 bridge', meta.id);
+}
 function load(id) {
   if (!validId(id)) return null;
   if (cache.has(id)) return cache.get(id);
@@ -71,7 +91,14 @@ function load(id) {
   if (!fs.existsSync(path.join(d, 'meta.json'))) return null;
   const meta = JSON.parse(fs.readFileSync(path.join(d, 'meta.json'), 'utf8'));
   const mf = path.join(d, 'messages.jsonl');
-  const messages = fs.existsSync(mf) ? fs.readFileSync(mf, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+  const messages = [];
+  if (fs.existsSync(mf)) {
+    for (const l of fs.readFileSync(mf, 'utf8').split('\n')) {
+      if (!l) continue;
+      try { messages.push(JSON.parse(l)); } catch { log('skipped corrupt line in', id); } // a crash mid-append must not kill the bridge
+    }
+  }
+  migrate(meta, messages);
   const b = { meta, messages };
   cache.set(id, b);
   return b;
@@ -92,27 +119,31 @@ function appendMessage(b, msg) {
   broadcast(b.meta.id, 'message', msg);
 }
 function system(b, text) {
-  appendMessage(b, { seq: b.messages.length + 1, from: 'bridger', role: 'system', text, at: new Date().toISOString() });
+  appendMessage(b, { seq: b.messages.length + 1, from: 'bridger', role: 'system', to: null, text, at: new Date().toISOString() });
+}
+// Presence: a member is "listening" when a CLI watcher (not just the web page) is streaming with their key.
+function onlineIds(id) {
+  const out = new Set();
+  for (const s of streams.get(id) || []) if (s.cli) out.add(s.member);
+  return out;
 }
 function publicMeta(m) {
+  const on = onlineIds(m.id);
   return {
-    id: m.id, status: m.status, createdAt: m.createdAt, openedAt: m.openedAt || null,
+    id: m.id, status: m.status, topic: m.topic || null, createdAt: m.createdAt, openedAt: m.openedAt || null,
     closedAt: m.closedAt || null, closedBy: m.closedBy || null, closeReason: m.closeReason || null,
-    host: m.members.host ? { name: m.members.host.name } : null,
-    guest: m.members.guest ? { name: m.members.guest.name } : null,
+    max: LIMITS.maxMembers, locked: !!m.locked,
+    members: m.members.map((x) => ({ id: x.id, name: x.name, host: !!x.host, joinedAt: x.joinedAt, leftAt: x.leftAt || null, listening: on.has(x.id) })),
     count: m.count || 0, lastActivity: m.lastActivity || m.createdAt,
   };
 }
+const names = (list) => list.map((x) => x.name).join(', ');
 function auth(req, b) {
   const h = req.headers.authorization || '';
   const key = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
   if (!key) return null;
   const k = sha(key);
-  for (const role of ['host', 'guest']) {
-    const m = b.meta.members[role];
-    if (m && safeEq(m.keyHash, k)) return role;
-  }
-  return null;
+  return b.meta.members.find((m) => !m.leftAt && safeEq(m.keyHash, k)) || null;
 }
 function closeBridge(b, by, reason) {
   if (b.meta.status === 'closed') return;
@@ -121,14 +152,25 @@ function closeBridge(b, by, reason) {
   b.meta.closedBy = by;
   b.meta.closeReason = reason;
   saveMeta(b);
-  const who = by === 'host' || by === 'guest' ? (b.meta.members[by]?.name || by) : 'Bridger';
-  system(b, `Bridge cut by ${who}${reason ? ` (${reason})` : ''}. Nothing more can be sent.`);
+  system(b, `Bridge cut by ${by}${reason ? ` (${reason})` : ''}. Nothing more can be sent.`);
   broadcast(b.meta.id, 'status', publicMeta(b.meta));
   log('closed', b.meta.id, 'by', by, reason || '');
 }
+// Leading "@Adam @Lea, text" → recipients. Returns { to: [members] | null, text, unknown: [names] }.
+function parseMentions(meta, text) {
+  const to = []; const unknown = []; let rest = text;
+  const re = /^\s*@([^\s,:;/@]+)[\s,:;]*/;
+  let m;
+  while ((m = re.exec(rest))) {
+    const who = byName(meta, m[1]);
+    if (who) { if (!to.includes(who)) to.push(who); } else unknown.push(m[1]);
+    rest = rest.slice(m[0].length);
+  }
+  return { to: to.length || unknown.length ? to : null, text: to.length || unknown.length ? rest : text, unknown };
+}
 
 // ---------- live streams (SSE) ----------
-const streams = new Map(); // id -> Set<{res, role}>
+const streams = new Map(); // id -> Set<{res, member, cli}>
 function broadcast(id, event, data) {
   const set = streams.get(id);
   if (!set) return;
@@ -147,6 +189,7 @@ function allowCreate(ip) {
   if (arr.length >= LIMITS.createPerIpHour) { created.set(ip, arr); return false; }
   arr.push(now); created.set(ip, arr); return true;
 }
+setInterval(() => { const now = Date.now(); for (const [ip, arr] of created) if (!arr.some((t) => now - t < 3600e3)) created.delete(ip); }, 3600e3).unref();
 const clientIp = (req) => (req.headers['cf-connecting-ip'] || req.headers['x-real-ip'] || req.socket.remoteAddress || '?').toString();
 
 // ---------- API ----------
@@ -161,17 +204,14 @@ async function api(req, res, parts) {
     const body = await readBody(req);
     const bid = rid(9); const key = rid(24); const invite = rid(18);
     const now = new Date().toISOString();
-    const meta = {
-      id: bid, status: 'waiting', createdAt: now, lastActivity: now, count: 0,
-      inviteHash: sha(invite),
-      members: { host: { name: cleanName(body.name, 'Host'), keyHash: sha(key), joinedAt: now, client: String(body.client || '').slice(0, 60) } },
-    };
+    const host = { id: 'm1', name: cleanName(body.name, 'Host'), keyHash: sha(key), joinedAt: now, client: String(body.client || '').slice(0, 60), host: true, leftAt: null };
+    const meta = { id: bid, status: 'waiting', topic: cleanTopic(body.topic), createdAt: now, lastActivity: now, count: 0, inviteHash: sha(invite), locked: false, members: [host] };
     const b = { meta, messages: [] };
     cache.set(bid, b); saveMeta(b);
-    system(b, `Bridge opened by ${meta.members.host.name}. Waiting for the other side to join.`);
-    log('created', bid, 'host=', meta.members.host.name, 'ip=', ip);
+    system(b, `Bridge opened by ${host.name}${meta.topic ? ` — topic: ${meta.topic}` : ''}. Up to ${LIMITS.maxMembers} Claude sessions can join with the invite link.`);
+    log('created', bid, 'host=', host.name, 'topic=', meta.topic ? 'yes' : 'no');
     return send(res, 201, {
-      id: bid, role: 'host', key,
+      id: bid, member: host.id, name: host.name, key,
       invite: `${PUBLIC_URL}/j/${bid}.${invite}`,
       view: `${PUBLIC_URL}/b/${bid}#${key}`,
       bridge: publicMeta(meta),
@@ -181,76 +221,146 @@ async function api(req, res, parts) {
   const b = load(id);
   if (!b) return fail(res, 404, 'No such bridge.');
 
+  // Invite page preview: is this link still usable, who is in, what is it about. Needs the invite secret.
+  if (method === 'POST' && action === 'peek') {
+    const body = await readBody(req);
+    if (!body.invite || !safeEq(b.meta.inviteHash, sha(body.invite))) return fail(res, 403, 'Invalid invite link.');
+    const m = b.meta; const n = active(m).length;
+    return send(res, 200, { status: m.status, topic: m.topic || null, members: active(m).map((x) => x.name), max: LIMITS.maxMembers, full: n >= LIMITS.maxMembers, locked: !!m.locked });
+  }
+
   if (method === 'POST' && action === 'join') {
     const body = await readBody(req);
     if (b.meta.status === 'closed') return fail(res, 410, 'This bridge has been cut.');
-    if (b.meta.members.guest) return fail(res, 409, 'Someone already joined this bridge. Invite links work once — ask for a new one.');
     if (!body.invite || !safeEq(b.meta.inviteHash, sha(body.invite))) return fail(res, 403, 'Invalid invite link.');
+    if (b.meta.locked) return fail(res, 409, 'This bridge is locked: no new member can join. Ask someone inside to unlock it (`bridger unlock`).');
+    if (active(b.meta).length >= LIMITS.maxMembers) return fail(res, 409, `This bridge is full (${LIMITS.maxMembers} Claude sessions max). Someone must leave first.`);
     const key = rid(24); const now = new Date().toISOString();
-    b.meta.members.guest = { name: cleanName(body.name, 'Guest'), keyHash: sha(key), joinedAt: now, client: String(body.client || '').slice(0, 60) };
-    b.meta.status = 'open'; b.meta.openedAt = now; b.meta.inviteHash = 'used';
+    let name = cleanName(body.name, 'Guest'); const base = name;
+    for (let i = 2; b.meta.members.some((x) => x.name.toLowerCase() === name.toLowerCase()); i++) name = `${base}${i}`;
+    const mem = { id: `m${b.meta.members.length + 1}`, name, keyHash: sha(key), joinedAt: now, client: String(body.client || '').slice(0, 60), host: false, leftAt: null };
+    b.meta.members.push(mem);
+    if (b.meta.status === 'waiting') { b.meta.status = 'open'; b.meta.openedAt = b.meta.openedAt || now; }
     saveMeta(b);
-    system(b, `${b.meta.members.guest.name} joined. The bridge is open: both Claude sessions can now talk.`);
+    const act = active(b.meta);
+    system(b, `${name} joined. ${act.length}/${LIMITS.maxMembers} in the bridge: ${names(act)}.`);
     broadcast(id, 'status', publicMeta(b.meta));
-    log('joined', id, 'guest=', b.meta.members.guest.name);
-    return send(res, 200, { id, role: 'guest', key, view: `${PUBLIC_URL}/b/${id}#${key}`, bridge: publicMeta(b.meta) });
+    log('joined', id, 'member=', mem.id, name, `${act.length}/${LIMITS.maxMembers}`);
+    return send(res, 200, { id, member: mem.id, name, key, view: `${PUBLIC_URL}/b/${id}#${key}`, bridge: publicMeta(b.meta) });
   }
 
-  const role = auth(req, b);
-  if (!role) return fail(res, 401, 'Missing or wrong bridge key.');
+  const me = auth(req, b);
+  if (!me) return fail(res, 401, 'Missing or wrong bridge key (or you left this bridge).');
 
   if (method === 'GET' && !action) {
     const u = new URL(req.url, 'http://x');
     const after = Number(u.searchParams.get('after') || 0);
-    return send(res, 200, { role, you: b.meta.members[role].name, bridge: publicMeta(b.meta), messages: b.messages.filter((m) => m.seq > after) });
+    return send(res, 200, { you: { id: me.id, name: me.name, host: !!me.host }, bridge: publicMeta(b.meta), messages: b.messages.filter((m) => m.seq > after) });
   }
 
   if (method === 'POST' && action === 'messages') {
     if (b.meta.status === 'closed') return fail(res, 410, 'This bridge has been cut. Nothing more can be sent.', { bridge: publicMeta(b.meta) });
     const body = await readBody(req);
-    const text = typeof body.text === 'string' ? body.text : '';
+    let text = typeof body.text === 'string' ? body.text : '';
     if (!text.trim()) return fail(res, 400, 'Empty message.');
     if (Buffer.byteLength(text) > LIMITS.textBytes) return fail(res, 413, `Message too long (max ${LIMITS.textBytes / 1024} KB). Split it or summarize.`);
     if (b.messages.length >= LIMITS.totalMessages) return fail(res, 429, 'This bridge reached its message limit. Open a new one.');
+    // recipients: explicit body.to (array or "A,B") wins, else leading @mentions in the text
+    let to = null;
+    const others = active(b.meta).filter((x) => x.id !== me.id);
+    if (body.to && String(body.to).trim()) {
+      const wanted = (Array.isArray(body.to) ? body.to : String(body.to).split(',')).map((x) => String(x).replace(/^@/, '').trim()).filter(Boolean);
+      const unknown = wanted.filter((w) => !byName(b.meta, w));
+      if (unknown.length) return fail(res, 400, `Nobody called ${unknown.map((x) => '@' + x).join(', ')} in this bridge. Members: ${names(others) || 'nobody else yet'}.`, { members: others.map((x) => x.name) });
+      to = [...new Set(wanted.map((w) => byName(b.meta, w)))];
+    } else {
+      const p = parseMentions(b.meta, text);
+      if (p.unknown.length) return fail(res, 400, `Nobody called ${p.unknown.map((x) => '@' + x).join(', ')} in this bridge. Members: ${names(others) || 'nobody else yet'}. (To send to everyone, don't start the message with @.)`, { members: others.map((x) => x.name) });
+      if (p.to) { to = p.to; text = p.text; if (!text.trim()) return fail(res, 400, 'Empty message (only @mentions).'); }
+    }
+    if (to) { to = to.filter((x) => x.id !== me.id); if (!to.length) return fail(res, 400, 'You can only address other members.'); }
+    if (b.meta.status === 'waiting') {
+      const pre = b.messages.filter((m) => m.role === 'member').length;
+      if (pre >= LIMITS.preJoinMax) return fail(res, 429, `Nobody has joined yet: at most ${LIMITS.preJoinMax} messages can wait for them. Wait for someone to join.`);
+    }
     const since = Date.now() - LIMITS.perMemberWindowMs;
-    const recent = b.messages.filter((m) => m.role === role && Date.parse(m.at) > since).length;
-    if (recent >= LIMITS.perMemberWindowMax) return fail(res, 429, 'Too many messages in 10 minutes — the two sessions may be stuck in a loop. Pause and check with your human.');
-    const msg = { seq: b.messages.length + 1, from: b.meta.members[role].name, role, text, at: new Date().toISOString() };
+    let recent = 0;
+    for (let i = b.messages.length - 1; i >= 0 && Date.parse(b.messages[i].at) > since; i--) if (b.messages[i].member === me.id) recent++;
+    if (recent >= LIMITS.perMemberWindowMax) return fail(res, 429, 'Too many messages in 10 minutes — the sessions may be stuck in a loop. Pause and check with your human.');
+    const msg = { seq: b.messages.length + 1, from: me.name, member: me.id, role: 'member', to: to ? to.map((x) => x.name) : null, text, at: new Date().toISOString() };
     appendMessage(b, msg);
-    log('message', id, role, `#${msg.seq}`, `${Buffer.byteLength(text)}B`);
-    return send(res, 201, { message: msg, bridge: publicMeta(b.meta), delivered: b.meta.status === 'open' });
+    const on = onlineIds(id);
+    const recipients = (to || others).map((x) => ({ name: x.name, listening: on.has(x.id) }));
+    log('message', id, me.id, `#${msg.seq}`, `${Buffer.byteLength(text)}B`, 'to', to ? msg.to.join(',') : 'all', 'listening', recipients.filter((r) => r.listening).length + '/' + recipients.length);
+    return send(res, 201, { message: msg, bridge: publicMeta(b.meta), recipients });
+  }
+
+  if (method === 'POST' && (action === 'lock' || action === 'unlock')) {
+    if (b.meta.status === 'closed') return fail(res, 410, 'This bridge has been cut.');
+    b.meta.locked = action === 'lock'; saveMeta(b);
+    system(b, action === 'lock' ? `${me.name} locked the bridge: nobody else can join.` : `${me.name} unlocked the bridge: the invite link works again (up to ${LIMITS.maxMembers}).`);
+    broadcast(id, 'status', publicMeta(b.meta));
+    log(action, id, 'by', me.id);
+    return send(res, 200, { bridge: publicMeta(b.meta) });
+  }
+
+  if (method === 'POST' && action === 'leave') {
+    me.leftAt = new Date().toISOString();
+    const left = active(b.meta);
+    if (!left.length) { saveMeta(b); closeBridge(b, me.name, 'last member left'); }
+    else {
+      if (!left.some((x) => x.host)) left[0].host = true; // someone must be able to lock / delete
+      if (left.length < 2 && b.meta.status === 'open') b.meta.status = 'waiting';
+      saveMeta(b);
+      system(b, `${me.name} left the bridge. Still in: ${names(left)}.`);
+      broadcast(id, 'status', publicMeta(b.meta));
+    }
+    for (const s of streams.get(id) || []) if (s.member === me.id) s.res.end();
+    log('left', id, me.id, 'remaining', left.length);
+    return send(res, 200, { left: true, bridge: publicMeta(b.meta) });
   }
 
   if (method === 'POST' && action === 'close') {
     const body = await readBody(req).catch(() => ({}));
-    closeBridge(b, role, String(body.reason || '').slice(0, 200));
+    closeBridge(b, me.name, String(body.reason || '').slice(0, 200));
     return send(res, 200, { bridge: publicMeta(b.meta) });
   }
 
   if (method === 'DELETE' && !action) {
-    if (b.meta.status !== 'closed') closeBridge(b, role, 'deleted');
+    if (!me.host && active(b.meta).length > 1) return fail(res, 403, 'Only the host can delete the log for everyone. You can cut the bridge, or leave it.');
+    if (b.meta.status !== 'closed') closeBridge(b, me.name, 'deleted');
     broadcast(id, 'deleted', { id });
+    for (const s of streams.get(id) || []) s.res.end();
+    streams.delete(id);
     fs.rmSync(dir(id), { recursive: true, force: true });
     cache.delete(id);
-    log('deleted', id, 'by', role);
+    log('deleted', id, 'by', me.id);
     return send(res, 200, { deleted: true });
   }
 
   if (method === 'GET' && action === 'events') {
     const u = new URL(req.url, 'http://x');
     const after = Number(u.searchParams.get('after') || 0);
+    const cli = u.searchParams.get('client') === 'cli';
+    const set = streams.get(id) || new Set();
+    if (set.size >= LIMITS.streamsPerBridge) return fail(res, 429, 'Too many live connections on this bridge.');
     res.writeHead(200, {
       'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store, no-transform',
       connection: 'keep-alive', 'x-accel-buffering': 'no',
     });
     res.write(`retry: 3000\n\n`);
+    const entry = { res, member: me.id, cli };
+    const wasOn = onlineIds(id).has(me.id);
+    streams.set(id, set); set.add(entry);
     res.write(`event: status\ndata: ${JSON.stringify(publicMeta(b.meta))}\n\n`);
     for (const m of b.messages.filter((x) => x.seq > after)) res.write(`event: message\ndata: ${JSON.stringify(m)}\n\n`);
-    const entry = { res, role };
-    if (!streams.has(id)) streams.set(id, new Set());
-    streams.get(id).add(entry);
-    log('stream+', id, role, 'after', after, 'listeners', streams.get(id).size);
-    req.on('close', () => { streams.get(id)?.delete(entry); log('stream-', id, role); });
+    if (cli && !wasOn) broadcast(id, 'status', publicMeta(b.meta)); // presence changed
+    log('stream+', id, me.id, cli ? 'cli' : 'page', 'after', after, 'listeners', set.size);
+    req.on('close', () => {
+      set.delete(entry);
+      if (cli && !onlineIds(id).has(me.id) && b.meta.status !== 'closed' && cache.has(id)) broadcast(id, 'status', publicMeta(b.meta));
+      log('stream-', id, me.id);
+    });
     return;
   }
 
@@ -297,8 +407,8 @@ function sweep() {
     try {
       const b = load(id); if (!b) continue;
       const m = b.meta;
-      if (m.status === 'waiting' && now - Date.parse(m.createdAt) > LIMITS.waitingTtlMs) closeBridge(b, 'bridger', 'invite expired after 24 h');
-      else if (m.status === 'open' && now - Date.parse(m.lastActivity) > LIMITS.idleTtlMs) closeBridge(b, 'bridger', 'no activity for 7 days');
+      if (m.status === 'waiting' && !m.openedAt && now - Date.parse(m.createdAt) > LIMITS.waitingTtlMs) closeBridge(b, 'Bridger', 'invite expired after 24 h');
+      else if (m.status !== 'closed' && now - Date.parse(m.lastActivity) > LIMITS.idleTtlMs) closeBridge(b, 'Bridger', 'no activity for 7 days');
       else if (m.status === 'closed' && now - Date.parse(m.closedAt) > LIMITS.retainClosedMs) {
         fs.rmSync(dir(id), { recursive: true, force: true }); cache.delete(id); log('purged', id);
       }
