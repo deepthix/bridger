@@ -1,0 +1,78 @@
+[
+  {
+    "name": "music",
+    "model": "ai-music-api/generate",
+    "input": {
+      "custom_mode": true,
+      "instrumental": true,
+      "model": "V6",
+      "duration": 50,
+      "title": "Bridger Launch",
+      "style": "minimal cinematic electronic, Apple keynote launch film, warm analog synth pulse, soft piano motif, sub bass, slow build, big uplifting lift at 15 seconds, clean airy resolve, 100 BPM, instrumental",
+      "negative_tags": "vocals, lyrics, choir, rap, guitar solo, lo-fi, EDM drop, dubstep"
+    }
+  },
+  {
+    "name": "sfx-whoosh",
+    "model": "ai-music-api/sounds",
+    "input": {
+      "prompt": "soft airy cinematic whoosh, subtle, clean, for text appearing on screen, single one-shot sound effect, no music",
+      "model": "V6",
+      "sound_loop": false
+    }
+  },
+  {
+    "name": "sfx-hit",
+    "model": "ai-music-api/sounds",
+    "input": {
+      "prompt": "deep cinematic logo reveal impact, warm sub boom with bright shimmer tail, premium, Apple keynote, single one-shot sound effect, no music",
+      "model": "V6",
+      "sound_loop": false
+    }
+  },
+  {
+    "name": "sfx-typing",
+    "model": "ai-music-api/sounds",
+    "input": {
+      "prompt": "soft fast typing on a quiet premium laptop keyboard, close mic, clean, single one-shot sound effect, no music",
+      "model": "V6",
+      "sound_loop": false
+    }
+  },
+  {
+    "name": "sfx-packet",
+    "model": "ai-music-api/sounds",
+    "input": {
+      "prompt": "short digital data transfer swoosh with a tiny bright blip at the end, sci-fi UI, clean, single one-shot sound effect, no music",
+      "model": "V6",
+      "sound_loop": false
+    }
+  },
+  {
+    "name": "sfx-glitch",
+    "model": "ai-music-api/sounds",
+    "input": {
+      "prompt": "digital encryption scramble, fast data glitch chatter, subtle, futuristic UI, single one-shot sound effect, no music",
+      "model": "V6",
+      "sound_loop": false
+    }
+  },
+  {
+    "name": "sfx-cut",
+    "model": "ai-music-api/sounds",
+    "input": {
+      "prompt": "crisp metallic scissors snip followed by a soft glass shatter dissolving into sparkling particles, single one-shot sound effect, no music",
+      "model": "V6",
+      "sound_loop": false
+    }
+  },
+  {
+    "name": "sfx-riser",
+    "model": "ai-music-api/sounds",
+    "input": {
+      "prompt": "airy shimmering riser resolving into a soft warm chime, premium product reveal, single one-shot sound effect, no music",
+      "model": "V6",
+      "sound_loop": false
+    }
+  }
+]

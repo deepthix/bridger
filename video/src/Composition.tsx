@@ -1,4 +1,5 @@
 import { Composition, Sequence, useVideoConfig } from "remotion";
+import { Soundtrack } from "./Soundtrack";
 import { SceneCrypto, SceneCut, SceneDemo, SceneFive, SceneLogo, SceneOne, SceneOpen, SceneOutro } from "./Scenes";
 
 // Scene lengths in seconds (Apple-keynote pacing: short, one idea per scene).
@@ -20,6 +21,7 @@ export const Launch: React.FC = () => {
       <Sequence name="Encrypted" {...c}><SceneCrypto dur={c.durationInFrames} /></Sequence>
       <Sequence name="Cut" {...x}><SceneCut dur={x.durationInFrames} /></Sequence>
       <Sequence name="Outro" {...e}><SceneOutro dur={e.durationInFrames} /></Sequence>
+      <Soundtrack />
     </div>
   );
 };
