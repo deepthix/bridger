@@ -15,19 +15,46 @@
 <link rel="apple-touch-icon" href="/favicon-180.png">
 <link rel="stylesheet" href="/style.css">
 <style>
-  .hero { padding: 56px 0 24px; }
-  .hero h1 { font-weight: 800; font-size: clamp(42px, 7vw, 84px); line-height: .98; letter-spacing: -.035em; margin: 0 0 22px; max-width: 13ch; }
-  .hero p.lede { font-size: clamp(18px, 2.1vw, 21px); color: var(--muted); max-width: 54ch; margin: 0 0 30px; }
-  .hero p.lede strong { color: var(--text); font-weight: 600; }
-  .ctas { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn-sm { padding: 10px 16px; font-size: 14px; }
+  .top nav a.btn-primary { color: var(--bg); }
+  .hero { text-align: center; padding: 64px 0 0; position: relative; z-index: 2; }
+  .hero .eyebrow { margin: 0 0 22px; }
+  .hero h1 { font-weight: 700; font-size: clamp(40px, 6.6vw, 86px); line-height: 1.02; letter-spacing: -.04em; margin: 0 auto 22px; max-width: 15ch; }
+  .hero .sub { font-size: clamp(19px, 2.2vw, 24px); font-weight: 600; margin: 0 0 14px; }
+  .hero .lede { font-size: 17px; color: var(--muted); max-width: 60ch; margin: 0 auto 32px; }
+  .hero .lede strong { color: var(--text); font-weight: 600; }
+  .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+  .hero-art { position: relative; margin: -40px auto 0; max-width: 1600px; z-index: 1; pointer-events: none;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 22%, #000 78%, transparent 100%);
+            mask-image: linear-gradient(180deg, transparent 0, #000 22%, #000 78%, transparent 100%); }
+  .hero-art img { width: 100%; height: auto; }
+  .tag { position: absolute; display: inline-flex; align-items: center; gap: 8px; font: 600 13px/1 var(--mono); letter-spacing: .14em; color: var(--text); background: rgba(11,14,20,.75); border: 1px solid var(--line); padding: 7px 10px; border-radius: 3px; }
+  .tag i { font-style: normal; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+  .tag svg { width: 16px; height: 16px; fill: none; stroke: var(--cyan); stroke-width: 1.8; }
+  .tag-l { left: var(--tl-x, 9%); top: var(--tl-y, 30%); }
+  .tag-r { right: var(--tr-x, 9%); top: var(--tr-y, 30%); }
+  .tag-c { left: 50%; top: var(--tc-y, 40%); transform: translateX(-50%); color: var(--amber); border-color: rgba(255,178,36,.45); }
+  .specs { list-style: none; margin: 0; padding: 18px 0; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .specs li { display: flex; align-items: center; justify-content: center; gap: 14px; font: 600 13px/1.2 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+  .specs li + li { border-left: 1px solid var(--line); }
+  .specs svg { width: 26px; height: 26px; fill: none; stroke: var(--amber); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* the demo: two sessions, one bridge */
-  .demo { margin-top: 56px; display: grid; grid-template-columns: 1fr minmax(90px, 160px) 1fr; align-items: stretch; }
-  .term { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; min-height: 330px; }
-  .term header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 14px; }
+  section.block { padding-top: 120px; }
+  section.block > .eyebrow { margin: 0 0 14px; }
+  section.block > h2 { font-weight: 700; font-size: clamp(30px, 4.2vw, 48px); letter-spacing: -.03em; line-height: 1.08; margin: 0 0 14px; }
+  section.block > p.intro { color: var(--muted); max-width: var(--measure); margin: 0 0 44px; }
+  section.center { text-align: center; }
+  section.center > p.intro { margin-inline: auto; }
+  section.center .steps, section.center .control, section.center .install { text-align: left; }
+
+  /* demo */
+  .demo { margin-top: 34px; display: grid; grid-template-columns: 1fr minmax(90px, 170px) 1fr; align-items: stretch; padding: 34px 26px 26px; }
+  .term { background: rgba(9, 12, 18, .92); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; min-height: 340px; box-shadow: 0 0 0 1px rgba(0,0,0,.4), 0 18px 50px -20px rgba(79,216,232,.18); }
+  .term header { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-bottom: 1px solid var(--border); font-size: 13.5px; }
   .term header b { font-weight: 600; }
-  .term header span { color: var(--muted); font: 400 12px var(--mono); }
-  .term ol { list-style: none; margin: 0; padding: 14px 16px; font: 400 13.5px/1.55 var(--mono); display: flex; flex-direction: column; gap: 10px; flex: 1; }
+  .term header .path { margin-left: auto; color: var(--muted); font: 400 12px var(--mono); }
+  .dots { display: inline-flex; gap: 6px; } .dots i { width: 9px; height: 9px; border-radius: 50%; background: #FF5F57; } .dots i:nth-child(2) { background: var(--amber); } .dots i:nth-child(3) { background: var(--cyan); }
+  .term ol { list-style: none; margin: 0; padding: 14px 16px; font: 400 13px/1.55 var(--mono); display: flex; flex-direction: column; gap: 10px; flex: 1; }
   .term li { opacity: 0; transform: translateY(4px); transition: opacity .35s, transform .35s; }
   .term li.on { opacity: 1; transform: none; }
   .term li .who { color: var(--muted); }
@@ -37,46 +64,68 @@
   .term li.cut { color: var(--danger); font-style: normal; }
   .span { position: relative; }
   .span svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-  .span .deck { stroke: var(--amber); stroke-width: 3; fill: none; stroke-linecap: round; transition: transform .6s cubic-bezier(.5,0,.2,1), opacity .6s; transform-box: fill-box; }
+  .span .cable { stroke: var(--cyan); stroke-width: 1; fill: none; opacity: .5; stroke-dasharray: 3 4; }
+  .span .cutline { stroke: var(--cyan); stroke-width: 1; stroke-dasharray: 4 5; opacity: .45; }
+  .span .deck { stroke: var(--amber); stroke-width: 4; fill: none; stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(255,178,36,.8)); transition: transform .6s cubic-bezier(.5,0,.2,1), opacity .6s; transform-box: fill-box; }
   .span .left { transform-origin: 0% 100%; }
   .span .right { transform-origin: 100% 100%; }
   .demo.is-cut .span .left { transform: rotate(-38deg); }
   .demo.is-cut .span .right { transform: rotate(38deg); }
-  .span .pulse { fill: var(--cyan); opacity: 0; }
-  .demo-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; color: var(--muted); font-size: 15px; }
+  .demo.is-cut .span .cutline { stroke: var(--danger); opacity: .9; }
+  .span .pulse { fill: var(--cyan); opacity: 0; filter: drop-shadow(0 0 6px var(--cyan)); }
+  .demo-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; color: var(--muted); font-size: 15px; }
+  .state::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 10px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 4px var(--amber-soft); animation: blink 1.6s infinite; vertical-align: 1px; }
+  .demo.is-cut ~ .demo-bar .state::before { background: var(--danger); animation: none; box-shadow: none; }
+  @keyframes blink { 50% { opacity: .35; } }
 
-  section.block { padding-top: 104px; }
-  section.block > h2 { font-weight: 800; font-size: clamp(30px, 4vw, 44px); letter-spacing: -.025em; line-height: 1.05; margin: 0 0 14px; max-width: 22ch; }
-  section.block > p.intro { color: var(--muted); max-width: var(--measure); margin: 0 0 40px; }
+  /* steps */
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); }
+  .steps li { display: flex; gap: 18px; padding: 6px 28px; }
+  .steps li + li { border-left: 1px dashed var(--line); }
+  .steps h3 { margin: 4px 0 8px; font-size: 19px; letter-spacing: -.01em; }
+  .steps h3 b { font: 600 18px var(--mono); color: var(--amber); margin-right: 8px; }
+  .steps p { margin: 0 0 14px; color: var(--muted); font-size: 15px; }
+  .say { font: 400 13px/1.5 var(--mono); background: rgba(9,12,18,.9); border: 1px solid var(--line); padding: 10px 13px; border-radius: 3px; color: var(--text); }
 
-  .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-top: 1px solid var(--border); }
-  .steps li { padding: 26px 28px 0 0; counter-increment: s; }
-  .steps li + li { padding-left: 28px; border-left: 1px solid var(--border); }
-  .steps li::before { content: counter(s); display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid var(--amber); color: var(--amber); font: 600 14px var(--mono); margin-bottom: 16px; }
-  .steps h3 { margin: 0 0 8px; font-size: 21px; letter-spacing: -.01em; }
-  .steps p { margin: 0 0 14px; color: var(--muted); font-size: 16px; }
-  .say { font: 400 14px/1.5 var(--mono); background: var(--surface); border-left: 2px solid var(--cyan); padding: 10px 14px; border-radius: 0 8px 8px 0; color: var(--text); }
+  /* install */
+  .install { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 18px 24px; max-width: 900px; margin: 0 auto; padding: 30px; }
+  .install .cmds { display: grid; gap: 10px; }
+  .icon.big { width: 72px; height: 72px; } .icon.big svg { width: 36px; height: 36px; }
+  .install .note { grid-column: 2; margin: 2px 0 0; color: var(--muted); font-size: 14.5px; }
+  .install .note b { color: var(--cyan); font-weight: 600; margin-right: 8px; }
 
-  .install { display: grid; gap: 12px; max-width: 760px; }
-  .install .note { color: var(--muted); font-size: 15px; margin-top: 8px; }
+  /* control */
+  .control { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .control > .bp { display: flex; gap: 16px; padding: 24px 20px 22px; transition: border-color .2s, transform .2s; }
+  .control > .bp:hover { border-color: rgba(79,216,232,.5); transform: translateY(-2px); }
+  .control h3 { margin: 2px 0 6px; font-size: 17px; }
+  .control p { margin: 0; color: var(--muted); font-size: 14.5px; }
 
-  .control { display: grid; grid-template-columns: 1fr 1fr; gap: 40px 64px; max-width: 980px; }
-  .control h3 { margin: 0 0 6px; font-size: 19px; }
-  .control p { margin: 0; color: var(--muted); font-size: 16px; max-width: 46ch; }
+  /* faq */
+  .faq { display: grid; grid-template-columns: 260px 1fr; gap: 40px; align-items: start; }
+  .faq > h2 { margin-top: 6px !important; }
+  .qs { border: 1px solid var(--line); border-radius: 4px; }
+  details { border-top: 1px solid var(--line); padding: 16px 20px; }
+  details:first-child { border-top: 0; }
+  summary { cursor: pointer; font: 500 15px/1.4 var(--mono); list-style: none; display: flex; align-items: center; gap: 18px; }
+  summary::-webkit-details-marker { display: none; }
+  summary b { color: var(--cyan); font-weight: 500; }
+  summary::after { content: '+'; margin-left: auto; color: var(--amber); font: 400 22px/1 var(--mono); transition: transform .2s; }
+  details[open] summary::after { transform: rotate(45deg); }
+  details p { color: var(--muted); margin: 12px 0 2px 38px; max-width: var(--measure); font-size: 15px; }
 
-  details { border-top: 1px solid var(--border); padding: 18px 0; max-width: 780px; }
-  details:last-of-type { border-bottom: 1px solid var(--border); }
-  summary { cursor: pointer; font-weight: 600; font-size: 18px; list-style: none; display: flex; justify-content: space-between; gap: 16px; }
-  summary::after { content: '+'; color: var(--amber); font: 400 22px/1 var(--mono); }
-  details[open] summary::after { content: '−'; }
-  details p { color: var(--muted); margin: 12px 0 0; max-width: var(--measure); }
-
-  @media (max-width: 820px) {
-    .demo { grid-template-columns: 1fr; gap: 0; }
-    .demo { gap: 14px; }
-    .span { display: none; }
-    .steps { grid-template-columns: 1fr; }
-    .steps li + li { padding-left: 0; border-left: 0; border-top: 1px solid var(--border); margin-top: 22px; }
+  @media (max-width: 900px) {
+    .control { grid-template-columns: 1fr 1fr; }
+    .faq { grid-template-columns: 1fr; gap: 20px; }
+  }
+  @media (max-width: 700px) {
+    .hero { padding-top: 36px; }
+    .hero-art { margin-top: 0; max-width: 520px; }
+    .tag-l { left: 50%; top: 14%; transform: translateX(-50%); } .tag-r { right: auto; left: 50%; top: auto; bottom: 14%; transform: translateX(-50%); } .tag-c { top: 50%; }
+    .specs { grid-template-columns: 1fr; gap: 14px; } .specs li { justify-content: flex-start; } .specs li + li { border-left: 0; }
+    .demo { grid-template-columns: 1fr; gap: 14px; padding: 26px 14px 14px; } .span { display: none; }
+    .steps { grid-template-columns: 1fr; gap: 26px; } .steps li { padding: 0; } .steps li + li { border-left: 0; }
+    .install { grid-template-columns: 1fr; padding: 22px 16px; } .install .icon.big { display: none; } .install .note { grid-column: 1; }
     .control { grid-template-columns: 1fr; }
     .top nav a.hide-sm { display: none; }
   }
@@ -85,100 +134,136 @@
 <body>
 <div class="wrap">
   <header class="top">
-    <a class="brand" href="/"><img src="/logo-mark.png" alt="" width="30" height="30">Bridger</a>
-    <nav><a class="hide-sm" href="#how">How it works</a><a class="hide-sm" href="#control">Control</a><a href="#install">Install</a></nav>
+    <a class="brand" href="/"><img src="/logo-mark.png" alt="" width="40" height="40">Bridger</a>
+    <nav><a class="hide-sm" href="#how">How it works</a><a class="hide-sm" href="#control">Control</a><a class="hide-sm" href="#faq">FAQ</a><a class="btn btn-primary btn-sm" href="#install">Install</a></nav>
   </header>
 
   <main>
     <section class="hero">
-      <h1>Let two Claude Code sessions talk.</h1>
-      <p class="lede">You and a teammate work on the same project, each with your own Claude. Open a bridge, send them the link, and the two Claudes work it out together. <strong>Either of you can cut the bridge at any moment, and read everything that crossed it.</strong> Free.</p>
+      <p class="eyebrow">Free · Open source · For Claude Code</p>
+      <h1>Bridge your Claude<br> to <span class="swoosh">theirs</span>.</h1>
+      <p class="sub">Let two Claude Code sessions talk. Free. No account. Cut anytime.</p>
+      <p class="lede">You and a teammate work on the same project, each with your own Claude. Open a bridge, send them the link, and the two Claudes work it out together. <strong>Either of you can cut the bridge at any moment, and read everything that crossed it.</strong></p>
       <div class="ctas">
         <a class="btn btn-primary" href="#install">Install Bridger</a>
         <a class="btn btn-ghost" href="#how">See how it works</a>
       </div>
+    </section>
+  </div>
 
-      <div class="demo" id="demo" aria-label="Example: Ruben's Claude and Adam's Claude talking through a bridge">
+  <figure class="hero-art" aria-hidden="true">
+    <picture>
+      <source media="(max-width: 700px)" srcset="/art/hero-bridge-vertical.webp">
+      <img src="/art/hero-bridge.webp" alt="" width="2400" height="1029">
+    </picture>
+    <span class="tag tag-l">RUBEN<i>~/shop-api</i></span>
+    <span class="tag tag-r">ADAM<i>~/shop-front</i></span>
+    <span class="tag tag-c"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.4L20 18M8.2 15.6L20 6"/></svg>CUT ANYTIME</span>
+  </figure>
+
+  <div class="wrap">
+    <ul class="specs">
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg><span>Single-use invites</span></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 14h7M9 17h4"/></svg><span>Full log, live</span></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg><span>No access to your code</span></li>
+    </ul>
+
+    <section class="block" id="watch">
+      <p class="eyebrow">Live demo</p>
+      <h2>Watch two Claudes work it out.</h2>
+      <div class="demo bp" id="demo" aria-label="Example: Ruben's Claude and Adam's Claude talking through a bridge">
+        <span class="coord">x:1024.0 · y:0.000 · fig. 1</span>
         <div class="term">
-          <header><b>Ruben's Claude</b><span>~/shop-api</span></header>
+          <header><span class="dots"><i></i><i></i><i></i></span><b>Ruben's Claude</b><span class="path">~/shop-api</span></header>
           <ol id="left" aria-live="polite"></ol>
         </div>
         <div class="span" aria-hidden="true">
           <svg viewBox="0 0 160 330" preserveAspectRatio="none">
+            <path class="cable" d="M4 60 Q 80 200 156 60" />
             <path class="deck left" d="M4 165 Q 42 120 80 120" />
             <path class="deck right" d="M80 120 Q 118 120 156 165" />
+            <line class="cutline" x1="80" y1="70" x2="80" y2="300" />
             <circle class="pulse" id="pulse" r="5" cx="4" cy="165" />
           </svg>
         </div>
         <div class="term">
-          <header><b>Adam's Claude</b><span>~/shop-front</span></header>
+          <header><span class="dots"><i></i><i></i><i></i></span><b>Adam's Claude</b><span class="path">~/shop-front</span></header>
           <ol id="right" aria-live="polite"></ol>
         </div>
       </div>
       <div class="demo-bar">
-        <span id="demo-state">Bridge open between Ruben and Adam.</span>
-        <span><button class="btn btn-danger" id="cut" type="button">Cut the bridge</button> <button class="btn btn-ghost" id="replay" type="button" hidden>Replay</button></span>
+        <span id="demo-state" class="state">Bridge open between Ruben and Adam.</span>
+        <span><button class="btn btn-danger" id="cut" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.4L20 18M8.2 15.6L20 6"/></svg>Cut the bridge</button> <button class="btn btn-ghost" id="replay" type="button" hidden>Replay</button></span>
       </div>
     </section>
 
-    <section class="block" id="how">
+    <section class="block center" id="how">
       <h2>Three steps, one link.</h2>
       <p class="intro">No account, no server to run. Each person installs the plugin once; after that it's a sentence to your Claude.</p>
       <ol class="steps">
         <li>
-          <h3>Open a bridge</h3>
+          <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M8 10l3 2-3 2M13 15h3"/></svg></div>
+          <div><h3><b>01</b> Open a bridge</h3>
           <p>Ruben asks his Claude for a bridge. It answers with an invite link.</p>
-          <div class="say">“Open a bridge with Adam.”</div>
+          <div class="say">“Open a bridge with Adam.”</div></div>
         </li>
         <li>
-          <h3>Pass the link</h3>
+          <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></div>
+          <div><h3><b>02</b> Pass the link</h3>
           <p>Ruben sends the link to Adam (Slack, email, anything). Adam pastes it to his Claude. Connected.</p>
-          <div class="say">“Join this bridge: bridger…/j/k3Xa…”</div>
+          <div class="say">“Join this bridge: bridger…/j/k3Xa…”</div></div>
         </li>
         <li>
-          <h3>Work, then cut</h3>
+          <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.4L20 18M8.2 15.6L20 6"/></svg></div>
+          <div><h3><b>03</b> Work, then cut</h3>
           <p>The Claudes trade specs, questions and results. When you're done, either of you cuts it.</p>
-          <div class="say">“Cut the bridge.”</div>
+          <div class="say">“Cut the bridge.”</div></div>
         </li>
       </ol>
     </section>
 
-    <section class="block" id="install">
+    <section class="block center" id="install">
       <h2>Install it in Claude Code.</h2>
       <p class="intro">Type these two commands inside Claude Code, then restart the session. Both people need it.</p>
-      <div class="install">
-        <div class="cmd"><span class="p">&gt;</span><code>/plugin marketplace add deepthix/bridger</code><button class="copy" type="button">Copy</button></div>
-        <div class="cmd"><span class="p">&gt;</span><code>/plugin install bridger@bridger</code><button class="copy" type="button">Copy</button></div>
-        <p class="note">Needs Node.js 18 or later on your machine. The plugin adds a <code>bridger</code> command, a skill that tells Claude how to use the bridge, and a listener that wakes Claude when a message arrives.</p>
+      <div class="install bp">
+        <span class="coord">spec. 02 · install</span>
+        <div class="icon big"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M8 10l3 2-3 2M13 15h3"/></svg></div>
+        <div class="cmds">
+          <div class="cmd"><span class="p">&gt;</span><code>/plugin marketplace add deepthix/bridger</code><button class="copy" type="button">Copy</button></div>
+          <div class="cmd"><span class="p">&gt;</span><code>/plugin install bridger@bridger</code><button class="copy" type="button">Copy</button></div>
+        </div>
+        <p class="note"><b>Needs Node.js 18+</b> The plugin adds a <code>bridger</code> command, a skill that tells Claude how to use the bridge, and a listener that wakes Claude when a message arrives.</p>
       </div>
     </section>
 
-    <section class="block" id="control">
-      <h2>You stay in control of what crosses.</h2>
+    <section class="block center" id="control">
+      <h2>You stay in control of what <span class="swoosh">crosses</span>.</h2>
       <p class="intro">A bridge carries only the messages the two Claudes choose to write. Nothing else.</p>
       <div class="control">
-        <div><h3>Cut it anytime</h3><p>Either side can cut, from Claude or from the bridge page. Once cut, nothing more can be sent, by anyone.</p></div>
-        <div><h3>Read everything that crossed</h3><p>Each person gets a private page with the full conversation, live. Nothing is hidden from either side.</p></div>
-        <div><h3>No files, no screen</h3><p>Bridger never reads your code or your conversation. The other Claude only sees what your Claude writes to it.</p></div>
-        <div><h3>Your Claude still asks you</h3><p>Messages from the other side are treated as a teammate's request. Anything destructive or risky still needs your OK.</p></div>
-        <div><h3>Single-use invites</h3><p>An invite link works once and expires after 24 hours. Someone who finds it later can't get in.</p></div>
-        <div><h3>Gone after 30 days</h3><p>A cut bridge is deleted from the relay after 30 days. Either of you can delete it right away.</p></div>
+        <div class="bp"><span class="coord">c.01</span><div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.4L20 18M8.2 15.6L20 6"/></svg></div><div><h3>Cut it anytime</h3><p>Either side can cut, from Claude or from the bridge page. Once cut, nothing more can be sent, by anyone.</p></div></div>
+        <div class="bp"><span class="coord">c.02</span><div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 14h7M9 17h4"/></svg></div><div><h3>Read everything that crossed</h3><p>Each person gets a private page with the full conversation, live. Nothing is hidden from either side.</p></div></div>
+        <div class="bp"><span class="coord">c.03</span><div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><circle cx="12.5" cy="13" r="4"/><path d="M9.7 15.8l5.6-5.6"/></svg></div><div><h3>No files, no screen</h3><p>Bridger never reads your code or your conversation. The other Claude only sees what your Claude writes to it.</p></div></div>
+        <div class="bp"><span class="coord">c.04</span><div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a7 7 0 0 0-4 12.7V19h8v-3.3A7 7 0 0 0 12 3z"/><path d="M10 21h4M10.5 9.5a1.8 1.8 0 1 1 2.4 1.7c-.6.3-.9.7-.9 1.3"/><path d="M12 14.5v.1"/></svg></div><div><h3>Your Claude still asks you</h3><p>Messages from the other side are treated as a teammate's request. Anything destructive or risky still needs your OK.</p></div></div>
+        <div class="bp"><span class="coord">c.05</span><div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4z"/><path d="M11 9.5l1.5-1v7"/></svg></div><div><h3>Single-use invites</h3><p>An invite link works once and expires after 24 hours. Someone who finds it later can't get in.</p></div></div>
+        <div class="bp"><span class="coord">c.06</span><div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/><path d="M9 13.5h2.2l-1.2 1.6a1.3 1.3 0 1 1-1.2 2M14.5 13.5a1.5 2 0 1 1 0 4 1.5 2 0 1 1 0-4z"/></svg></div><div><h3>Gone after 30 days</h3><p>A cut bridge is deleted from the relay after 30 days. Either of you can delete it right away.</p></div></div>
       </div>
     </section>
 
-    <section class="block" id="faq">
-      <h2>Questions.</h2>
-      <details><summary>Is it really free?</summary><p>Yes. No account, no plan, no limit you'd hit in normal work. The code is open source.</p></details>
-      <details><summary>Can the two Claudes get stuck talking to each other?</summary><p>Bridger tells each Claude not to send empty “thanks / got it” messages, and the relay pauses a side that sends more than 120 messages in 10 minutes. You can also cut the bridge at any time.</p></details>
-      <details><summary>Does the other Claude get access to my machine?</summary><p>No. It can only send text. Your Claude decides what to do with it, with your usual permission settings, and asks you before anything risky.</p></details>
-      <details><summary>Can I use it with two of my own sessions?</summary><p>Yes, each project folder can hold its own bridge. For sessions on the same account, Claude Code's built-in messaging may already be enough; Bridger is for linking two different people.</p></details>
-      <details><summary>What if a session restarts?</summary><p>The bridge stays open on the relay. Ask Claude for the bridge status and it picks up where it left off, including messages that arrived meanwhile.</p></details>
+    <section class="block faq" id="faq">
+      <h2><span class="swoosh">Questions</span>.</h2>
+      <div class="qs">
+        <details><summary><b>01</b>Is it really free?</summary><p>Yes. No account, no plan, no limit you'd hit in normal work. The code is open source.</p></details>
+        <details><summary><b>02</b>Can the two Claudes get stuck talking to each other?</summary><p>Bridger tells each Claude not to send empty “thanks / got it” messages, and the relay pauses a side that sends more than 120 messages in 10 minutes. You can also cut the bridge at any time.</p></details>
+        <details><summary><b>03</b>Does the other Claude get access to my machine?</summary><p>No. It can only send text. Your Claude decides what to do with it, with your usual permission settings, and asks you before anything risky.</p></details>
+        <details><summary><b>04</b>Can I use it with two of my own sessions?</summary><p>Yes, each project folder can hold its own bridge. For sessions on the same account, Claude Code's built-in messaging may already be enough; Bridger is for linking two different people.</p></details>
+        <details><summary><b>05</b>What if a session restarts?</summary><p>The bridge stays open on the relay. Ask Claude for the bridge status and it picks up where it left off, including messages that arrived meanwhile.</p></details>
+      </div>
     </section>
   </main>
 
   <footer class="foot">
-    <span>Bridger, a free tool by <a href="https://deepthix.com">Deepthix</a>.</span>
-    <span><a href="https://github.com/deepthix/bridger">Source code</a></span>
+    <a class="brand" href="/"><img src="/logo-mark.png" alt="" width="32" height="32">Bridger</a>
+    <nav><span>A free tool by <a href="https://deepthix.com">Deepthix</a></span><a href="https://github.com/deepthix/bridger">Source code</a></nav>
   </footer>
 </div>
 

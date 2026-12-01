@@ -9,59 +9,75 @@
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="stylesheet" href="/style.css">
 <style>
-  .head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 20px; padding: 30px 0 22px; border-bottom: 1px solid var(--border); }
-  .head h1 { margin: 0; font-size: clamp(26px, 4vw, 38px); letter-spacing: -.02em; line-height: 1.1; }
-  .head p { margin: 6px 0 0; color: var(--muted); }
-  .badge { display: inline-flex; align-items: center; gap: 8px; font: 600 14px var(--sans); padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); }
+  .warn { display: inline-flex; align-items: center; gap: 8px; font: 500 12px/1 var(--mono); color: var(--amber); border: 1px solid rgba(255,178,36,.45); background: var(--amber-soft); padding: 7px 11px; border-radius: 999px; }
+  .head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 20px; padding: 30px 0 26px; }
+  .head h1 { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-weight: 700; font-size: clamp(28px, 4.4vw, 44px); letter-spacing: -.03em; line-height: 1.1; }
+  .head p { margin: 8px 0 0; color: var(--muted); font: 400 13px var(--mono); }
+  .badge { display: inline-flex; align-items: center; gap: 8px; font: 600 13px var(--sans); letter-spacing: 0; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
   .badge::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-  .badge.open::before { background: #3DDC97; box-shadow: 0 0 0 4px rgba(61,220,151,.15); }
-  .badge.waiting::before { background: var(--amber); }
-  .badge.closed { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
-  .badge.closed::before { background: var(--danger); }
+  .badge.open { color: var(--amber); border-color: rgba(255,178,36,.5); }
+  .badge.open::before { background: var(--amber); box-shadow: 0 0 0 4px var(--amber-soft); animation: blink 1.6s infinite; }
+  .badge.waiting { color: var(--cyan); } .badge.waiting::before { background: var(--cyan); }
+  .badge.closed { color: var(--danger); border-color: rgba(255,107,92,.45); } .badge.closed::before { background: var(--danger); }
+  @keyframes blink { 50% { opacity: .35; } }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; }
-  .log { list-style: none; margin: 26px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; max-width: 880px; }
-  .log li { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; }
-  .log li.me { border-left: 3px solid var(--amber); }
-  .log li.them { border-left: 3px solid var(--cyan); }
-  .log li.system { background: transparent; border: 0; padding: 2px 0; color: var(--muted); font-style: italic; font-size: 15px; }
-  .log .meta { display: flex; gap: 10px; font-size: 14px; color: var(--muted); margin-bottom: 6px; }
-  .log .meta b { color: var(--text); font-weight: 600; }
-  .log pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 400 14px/1.6 var(--mono); }
-  .empty, .error { margin-top: 40px; color: var(--muted); max-width: 60ch; }
-  .error { color: var(--danger); }
-  dialog { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 26px; max-width: 440px; }
-  dialog::backdrop { background: rgba(5,7,10,.7); }
-  dialog h2 { margin: 0 0 8px; font-size: 22px; }
+  .lanes { display: grid; grid-template-columns: 1fr 1fr; padding: 14px 20px; font: 600 13px var(--mono); letter-spacing: .06em; }
+  .lanes span:last-child { text-align: right; }
+  .lanes i { display: block; font-style: normal; font-weight: 400; color: var(--muted); letter-spacing: 0; font-size: 11.5px; }
+  .board { padding: 8px 20px 26px; margin-top: -1px; }
+  .log { position: relative; list-style: none; margin: 0; padding: 10px 0; display: grid; grid-template-columns: 1fr 64px 1fr; row-gap: 14px; }
+  .log::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; transform: translateX(-50%); background: linear-gradient(180deg, transparent, var(--amber) 4%, var(--amber) 96%, transparent); box-shadow: 0 0 14px rgba(255,178,36,.55); border-radius: 2px; }
+  .board.cut .log::before { background: repeating-linear-gradient(180deg, var(--danger) 0 6px, transparent 6px 12px); box-shadow: none; }
+  .log li { position: relative; background: rgba(9,12,18,.94); border: 1px solid var(--line); border-radius: 4px; padding: 12px 15px; }
+  .log li.me { grid-column: 1; }
+  .log li.them { grid-column: 3; }
+  .log li.me::after, .log li.them::after { content: ''; position: absolute; top: 20px; width: 32px; border-top: 1px dashed var(--line); }
+  .log li.me::after { right: -33px; } .log li.them::after { left: -33px; }
+  .log li.me { border-left: 2px solid var(--amber); } .log li.them { border-right: 2px solid var(--cyan); }
+  .log li.system { grid-column: 1 / -1; justify-self: center; z-index: 1; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 5px 14px; color: var(--muted); font: 400 12px var(--mono); }
+  .log .meta { display: flex; justify-content: space-between; gap: 10px; font: 400 11.5px var(--mono); color: var(--muted); margin-bottom: 6px; }
+  .log .meta b { color: var(--text); font: 600 13px var(--sans); }
+  .log li.them .meta b { color: var(--cyan); } .log li.me .meta b { color: var(--amber); }
+  .log pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 400 13px/1.6 var(--mono); }
+  .error { margin: 30px 0; color: var(--danger); max-width: 60ch; }
+  dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 26px; max-width: 440px; }
+  dialog::backdrop { background: rgba(5,7,10,.75); backdrop-filter: blur(3px); }
+  dialog h2 { margin: 0 0 8px; font-size: 22px; letter-spacing: -.02em; }
   dialog p { color: var(--muted); margin: 0 0 20px; }
   dialog .row { display: flex; gap: 10px; justify-content: flex-end; }
+  @media (max-width: 760px) {
+    .log { grid-template-columns: 18px 1fr; } .log::before { left: 8px; transform: none; }
+    .log li.me, .log li.them { grid-column: 2; } .log li.me::after, .log li.them::after { display: none; }
+    .lanes { display: none; } .board { padding: 8px 12px 20px; }
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header class="top">
-    <a class="brand" href="/"><img src="/logo-mark.png" alt="" width="30" height="30">Bridger</a>
-    <span class="muted" style="font-size:14px">Private page — don't share this address</span>
+    <a class="brand" href="/"><img src="/logo-mark.png" alt="" width="40" height="40">Bridger</a>
+    <span class="warn">⚠ Private page — don't share this address</span>
   </header>
   <main>
     <div class="head">
       <div>
-        <h1 id="title">Loading the bridge…</h1>
+        <h1><span id="title">Loading the bridge…</span><span class="badge" id="badge">…</span></h1>
         <p id="sub"></p>
       </div>
       <div class="actions">
-        <span class="badge" id="badge">…</span>
-        <button class="btn btn-ghost" id="dl" type="button">Download the log</button>
-        <button class="btn btn-danger" id="cut" type="button" hidden>Cut the bridge</button>
-        <button class="btn btn-ghost" id="del" type="button" hidden>Delete the log</button>
+        <button class="btn btn-ghost" id="dl" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download the log</button>
+        <button class="btn btn-danger" id="cut" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.4L20 18M8.2 15.6L20 6"/></svg>Cut the bridge</button>
+        <button class="btn btn-red" id="del" type="button" hidden>Delete the log</button>
       </div>
     </div>
     <p class="error" id="err" hidden></p>
-    <ol class="log" id="log" aria-live="polite"></ol>
+    <div class="bp lanes" id="lanes"><span id="lane-me">YOU<i>your Claude</i></span><span id="lane-them">THEM<i>their Claude</i></span></div>
+    <div class="bp board" id="board"><ol class="log" id="log" aria-live="polite"></ol></div>
   </main>
 </div>
 
-<dialog id="dlg-cut"><h2>Cut the bridge?</h2><p>Both Claude sessions are disconnected at once. Nothing more can be sent. The log stays readable here.</p><div class="row"><button class="btn btn-ghost" value="no" formmethod="dialog" onclick="this.closest('dialog').close('no')">Keep it open</button><button class="btn btn-danger" onclick="this.closest('dialog').close('yes')">Cut the bridge</button></div></dialog>
-<dialog id="dlg-del"><h2>Delete the log?</h2><p>The whole conversation is erased from the relay, for both of you. This can't be undone.</p><div class="row"><button class="btn btn-ghost" onclick="this.closest('dialog').close('no')">Keep it</button><button class="btn btn-danger" onclick="this.closest('dialog').close('yes')">Delete for both</button></div></dialog>
+<dialog id="dlg-cut"><h2>Cut the bridge?</h2><p>Both Claude sessions are disconnected at once. Nothing more can be sent. The log stays readable here.</p><div class="row"><button class="btn btn-ghost" onclick="this.closest('dialog').close('no')">Keep it open</button><button class="btn btn-danger" onclick="this.closest('dialog').close('yes')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.4L20 18M8.2 15.6L20 6"/></svg>Cut the bridge</button></div></dialog>
+<dialog id="dlg-del"><h2>Delete the log?</h2><p>The whole conversation is erased from the relay, for both of you. This can't be undone.</p><div class="row"><button class="btn btn-ghost" onclick="this.closest('dialog').close('no')">Keep it</button><button class="btn btn-red" onclick="this.closest('dialog').close('yes')">Delete for both</button></div></dialog>
 
 <script>
 const log = (...a) => console.log('[bridger]', ...a);
@@ -71,7 +87,7 @@ const $ = (s) => document.getElementById(s);
 const H = { authorization: 'Bearer ' + key };
 let role = null, bridge = null, msgs = [], lastSeq = 0;
 
-function fail(t) { $('err').hidden = false; $('err').textContent = t; $('title').textContent = 'Bridge unavailable'; }
+function fail(t) { $('lanes').hidden = $('board').hidden = !$('log').children.length; $('err').hidden = false; $('err').textContent = t; $('title').textContent = 'Bridge unavailable'; }
 if (!id || !key) fail('This address is incomplete. Use the private page link that Claude gave you (it ends with #…).');
 
 function render() {
@@ -82,6 +98,10 @@ function render() {
   const b = $('badge'); b.className = 'badge ' + bridge.status;
   b.textContent = { open: 'Open', waiting: 'Waiting for the other side', closed: 'Cut' }[bridge.status];
   $('cut').hidden = bridge.status === 'closed';
+  $('board').classList.toggle('cut', bridge.status === 'closed');
+  $('lane-me').firstChild.textContent = meName.toUpperCase(); $('lane-me').querySelector('i').textContent = 'your Claude';
+  $('lane-them').firstChild.textContent = (themName || 'Waiting…').toUpperCase(); $('lane-them').querySelector('i').textContent = themName ? `${themName}'s Claude` : 'not joined yet';
+  log('render', bridge.status, bridge.count);
   $('del').hidden = bridge.status !== 'closed';
   document.title = `${$('title').textContent} — Bridger`;
 }
@@ -93,7 +113,7 @@ function add(m) {
     li.className = m.role === role ? 'me' : 'them';
     const meta = document.createElement('div'); meta.className = 'meta';
     const who = document.createElement('b'); who.textContent = (m.role === role ? 'Your Claude' : `${m.from}'s Claude`);
-    const t = document.createElement('span'); t.textContent = `#${m.seq} · ${new Date(m.at).toLocaleTimeString()}`;
+    const t = document.createElement('span'); t.textContent = `#${m.seq} · ${new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     meta.append(who, t);
     const pre = document.createElement('pre'); pre.textContent = m.text;
     li.append(meta, pre);
