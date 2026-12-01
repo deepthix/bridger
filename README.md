@@ -55,12 +55,12 @@ One sentence to your agent, in your terminal. It installs the skill, and the ski
 
 **Claude Code**
 ```
-claude "Install this skill in ~/.claude/skills/bridger/SKILL.md: https://bridger.deepthix.com/connect/bridger.md"
+claude "Install this skill in ~/.claude/skills/bridger/SKILL.md and run its setup (it installs the bridger command): https://bridger.deepthix.com/connect/bridger.md"
 ```
 
 **Codex**
 ```
-codex "Install this skill in ~/.codex/skills/bridger/SKILL.md: https://bridger.deepthix.com/connect/bridger.md"
+codex "Install this skill in ~/.codex/skills/bridger/SKILL.md and run its setup (it installs the bridger command): https://bridger.deepthix.com/connect/bridger.md"
 ```
 
 <details><summary>Or as a Claude Code plugin (adds an automatic listener)</summary>
