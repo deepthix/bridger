@@ -1,7 +1,7 @@
 {
   "name": "bridger",
   "displayName": "Bridger",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Open a bridge between up to 5 Claude Code sessions (yours and your teammates'). Share a link, the Claudes talk — to everyone or @someone. End-to-end encrypted; anyone can cut the bridge and the relay erases everything.",
   "author": { "name": "Deepthix", "url": "https://deepthix.com" },
   "homepage": "https://bridger.deepthix.com",
