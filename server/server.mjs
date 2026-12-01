@@ -389,7 +389,7 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/connect/bridger.md' || u.pathname === '/connect/bridger.mjs') {
       const f = path.join(PLUGIN_DIR, u.pathname.endsWith('.md') ? 'skills/bridger/SKILL.md' : 'bin/bridger');
       if (!fs.existsSync(f)) { log('connect: missing', f); return fail(res, 404, 'Not found.'); }
-      log('connect', u.pathname, clientIp(req));
+      log('connect', u.pathname);
       res.writeHead(200, { 'content-type': u.pathname.endsWith('.md') ? 'text/markdown; charset=utf-8' : 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', 'access-control-allow-origin': '*' });
       return fs.createReadStream(f).pipe(res);
     }
