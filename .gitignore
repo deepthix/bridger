@@ -5,3 +5,7 @@ server/data/
 .env*
 brand/journal.jsonl
 brand/taches_*.json
+
+# Maquettes et identité : dépôt privé deepthix/bridger-assets (sortis le 2026-12-01, limite de taille de l’annuaire Anthropic)
+design/
+brand/
