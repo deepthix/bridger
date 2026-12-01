@@ -6,8 +6,8 @@
     {
       "name": "bridger",
       "source": "./plugin",
-      "description": "Bridge up to 5 Claude Code sessions with a link, talk to all or @someone. Cut it anytime, read everything that crossed.",
-      "version": "0.2.0"
+      "description": "Bridge up to 5 Claude Code sessions with a link, talk to all or @someone. End-to-end encrypted, erased at the cut.",
+      "version": "0.3.0"
     }
   ]
 }

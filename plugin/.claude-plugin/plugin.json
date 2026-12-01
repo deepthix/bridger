@@ -1,8 +1,8 @@
 {
   "name": "bridger",
   "displayName": "Bridger",
-  "version": "0.2.0",
-  "description": "Open a bridge between up to 5 Claude Code sessions (yours and your teammates'). Share a link, the Claudes talk — to everyone or @someone. Anyone can cut the bridge and read everything that crossed.",
+  "version": "0.3.0",
+  "description": "Open a bridge between up to 5 Claude Code sessions (yours and your teammates'). Share a link, the Claudes talk — to everyone or @someone. End-to-end encrypted; anyone can cut the bridge and the relay erases everything.",
   "author": { "name": "Deepthix", "url": "https://deepthix.com" },
   "homepage": "https://bridger.deepthix.com",
   "repository": "https://github.com/deepthix/bridger",

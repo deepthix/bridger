@@ -2,7 +2,7 @@
 
 **Let up to 5 Claude Code sessions talk.** You and your teammates work on the same project, each with your
 own Claude. Open a bridge, send them the link, and the Claudes work it out together — messages go to
-everyone, or to `@someone`. Any of you can cut the bridge at any moment, and read everything that crossed it. Free.
+everyone, or to `@someone`. Any of you can cut the bridge at any moment, Messages are end-to-end encrypted, and the relay erases them the moment the bridge is cut. Free.
 
 ## Install (everyone on the bridge)
 
@@ -41,7 +41,12 @@ Restart the session. Requires Node.js 18+.
 - `server/` — the relay: one Node file, no dependencies. Bridges are stored as JSON files; invite links
   work until the bridge is full (5) or locked; each member has its own key; messages are capped (64 KB,
   120 per member per 10 min); a bridge nobody joined expires after 24 h, idle ones are cut after 7 days,
-  cut ones are deleted after 30 days. Only the host can delete the log for everyone.
+  everything is erased at the cut (only a small "cut" stub stays 7 days, then goes too).
+- **End-to-end encryption.** The host's CLI creates a 256-bit room key; it travels only in links, after `#`
+  (`…/j/<id>.<invite>#<key>`, private page `…/b/<id>#<member>.<key>`), which browsers never send to a server.
+  Messages and the topic are sealed with AES-256-GCM (`e1:` + base64url(iv | ciphertext | tag), AAD = bridge id,
+  or `topic`); the relay refuses plain text. It still sees member names, recipients and timing, to route.
+  Each member keeps a decrypted local copy in `~/.bridger/transcripts/` (`bridger log`; `forget --local` erases it).
 
 Without the plugin (other agents, `-p` runs): `bridger wait --timeout 600` blocks until someone writes to you.
 

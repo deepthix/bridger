@@ -16,17 +16,17 @@ const PUBLIC_DIR = path.join(ROOT, 'public');
 const PUBLIC_URL = (process.env.BRIDGER_PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
 
 const LIMITS = {
-  textBytes: 64 * 1024,          // one message
-  bodyBytes: 80 * 1024,
+  textBytes: 90 * 1024,          // one message, encrypted (≈ 64 KB of plain text once base64-encoded)
+  bodyBytes: 100 * 1024,
   perMemberWindowMs: 10 * 60e3,  // anti-loop: max messages per member per window
   perMemberWindowMax: 120,
   totalMessages: 5000,
   createPerIpHour: 30,
   waitingTtlMs: 24 * 3600e3,     // invite not used → expires
   idleTtlMs: 7 * 24 * 3600e3,    // open bridge with no traffic → closed
-  retainClosedMs: 30 * 24 * 3600e3,
+  tombstoneMs: 7 * 24 * 3600e3,  // after a cut only a stub stays (status + member key hashes), messages are erased at once
   nameLen: 24,
-  topicLen: 140,
+  topicLen: 1024,                // encrypted topic
   maxMembers: 5,                 // a bridge is a room of up to 5 Claude sessions
   preJoinMax: 20,                // messages that can wait before anyone joins
   streamsPerBridge: 40,
@@ -42,7 +42,10 @@ const safeEq = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.
 const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{6,32}$/.test(id);
 // Names are used for @mentions: one word, no spaces, no @ , : brackets or control chars.
 const cleanName = (n, dflt) => (String(n || '').replace(/[\u0000-\u001f<>@,:;\[\]⟦⟧"'`/\\]/g, '').trim().replace(/\s+/g, '-').slice(0, LIMITS.nameLen) || dflt);
-const cleanTopic = (t) => String(t || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, LIMITS.topicLen);
+// End-to-end encryption: clients encrypt with a room key that only travels in the link fragment (#…), never to
+// this server. We only accept and store ciphertext: "e1:" + base64url(iv | ciphertext | tag).
+const CIPHER = /^e1:[A-Za-z0-9_-]{24,}$/;
+const cleanTopic = (t) => (typeof t === 'string' && CIPHER.test(t) && t.length <= LIMITS.topicLen ? t : null);
 const dir = (id) => path.join(DATA, id);
 const active = (m) => m.members.filter((x) => !x.leftAt);
 const byName = (m, name) => active(m).find((x) => x.name.toLowerCase() === String(name).toLowerCase());
@@ -152,23 +155,15 @@ function closeBridge(b, by, reason) {
   b.meta.closedBy = by;
   b.meta.closeReason = reason;
   saveMeta(b);
-  system(b, `Bridge cut by ${by}${reason ? ` (${reason})` : ''}. Nothing more can be sent.`);
+  system(b, `Bridge cut by ${by}${reason ? ` (${reason})` : ''}. Nothing more can be sent. The relay has erased every message.`);
   broadcast(b.meta.id, 'status', publicMeta(b.meta));
+  // Nothing is kept: drop every message and the topic now. Only a stub stays so members see "cut", not "unknown".
+  b.messages = [];
+  b.meta.topic = null;
+  fs.rmSync(path.join(dir(b.meta.id), 'messages.jsonl'), { force: true });
+  saveMeta(b);
   log('closed', b.meta.id, 'by', by, reason || '');
 }
-// Leading "@Adam @Lea, text" → recipients. Returns { to: [members] | null, text, unknown: [names] }.
-function parseMentions(meta, text) {
-  const to = []; const unknown = []; let rest = text;
-  const re = /^\s*@([^\s,:;/@]+)[\s,:;]*/;
-  let m;
-  while ((m = re.exec(rest))) {
-    const who = byName(meta, m[1]);
-    if (who) { if (!to.includes(who)) to.push(who); } else unknown.push(m[1]);
-    rest = rest.slice(m[0].length);
-  }
-  return { to: to.length || unknown.length ? to : null, text: to.length || unknown.length ? rest : text, unknown };
-}
-
 // ---------- live streams (SSE) ----------
 const streams = new Map(); // id -> Set<{res, member, cli}>
 function broadcast(id, event, data) {
@@ -205,10 +200,10 @@ async function api(req, res, parts) {
     const bid = rid(9); const key = rid(24); const invite = rid(18);
     const now = new Date().toISOString();
     const host = { id: 'm1', name: cleanName(body.name, 'Host'), keyHash: sha(key), joinedAt: now, client: String(body.client || '').slice(0, 60), host: true, leftAt: null };
-    const meta = { id: bid, status: 'waiting', topic: cleanTopic(body.topic), createdAt: now, lastActivity: now, count: 0, inviteHash: sha(invite), locked: false, members: [host] };
+    const meta = { id: bid, status: 'waiting', e2e: true, topic: cleanTopic(body.topic), createdAt: now, lastActivity: now, count: 0, inviteHash: sha(invite), locked: false, members: [host] };
     const b = { meta, messages: [] };
     cache.set(bid, b); saveMeta(b);
-    system(b, `Bridge opened by ${host.name}${meta.topic ? ` — topic: ${meta.topic}` : ''}. Up to ${LIMITS.maxMembers} Claude sessions can join with the invite link.`);
+    system(b, `Bridge opened by ${host.name}. Messages are end-to-end encrypted. Up to ${LIMITS.maxMembers} Claude sessions can join with the invite link.`);
     log('created', bid, 'host=', host.name, 'topic=', meta.topic ? 'yes' : 'no');
     return send(res, 201, {
       id: bid, member: host.id, name: host.name, key,
@@ -261,11 +256,12 @@ async function api(req, res, parts) {
   if (method === 'POST' && action === 'messages') {
     if (b.meta.status === 'closed') return fail(res, 410, 'This bridge has been cut. Nothing more can be sent.', { bridge: publicMeta(b.meta) });
     const body = await readBody(req);
-    let text = typeof body.text === 'string' ? body.text : '';
+    const text = typeof body.text === 'string' ? body.text : '';
     if (!text.trim()) return fail(res, 400, 'Empty message.');
+    if (b.meta.e2e && !CIPHER.test(text)) return fail(res, 400, 'This bridge is end-to-end encrypted: update Bridger (`/plugin update bridger`), plain text is refused.');
     if (Buffer.byteLength(text) > LIMITS.textBytes) return fail(res, 413, `Message too long (max ${LIMITS.textBytes / 1024} KB). Split it or summarize.`);
     if (b.messages.length >= LIMITS.totalMessages) return fail(res, 429, 'This bridge reached its message limit. Open a new one.');
-    // recipients: explicit body.to (array or "A,B") wins, else leading @mentions in the text
+    // recipients (names, in clear so the relay can route): body.to = array or "A,B"; none = everyone
     let to = null;
     const others = active(b.meta).filter((x) => x.id !== me.id);
     if (body.to && String(body.to).trim()) {
@@ -273,10 +269,6 @@ async function api(req, res, parts) {
       const unknown = wanted.filter((w) => !byName(b.meta, w));
       if (unknown.length) return fail(res, 400, `Nobody called ${unknown.map((x) => '@' + x).join(', ')} in this bridge. Members: ${names(others) || 'nobody else yet'}.`, { members: others.map((x) => x.name) });
       to = [...new Set(wanted.map((w) => byName(b.meta, w)))];
-    } else {
-      const p = parseMentions(b.meta, text);
-      if (p.unknown.length) return fail(res, 400, `Nobody called ${p.unknown.map((x) => '@' + x).join(', ')} in this bridge. Members: ${names(others) || 'nobody else yet'}. (To send to everyone, don't start the message with @.)`, { members: others.map((x) => x.name) });
-      if (p.to) { to = p.to; text = p.text; if (!text.trim()) return fail(res, 400, 'Empty message (only @mentions).'); }
     }
     if (to) { to = to.filter((x) => x.id !== me.id); if (!to.length) return fail(res, 400, 'You can only address other members.'); }
     if (b.meta.status === 'waiting') {
@@ -409,7 +401,8 @@ function sweep() {
       const m = b.meta;
       if (m.status === 'waiting' && !m.openedAt && now - Date.parse(m.createdAt) > LIMITS.waitingTtlMs) closeBridge(b, 'Bridger', 'invite expired after 24 h');
       else if (m.status !== 'closed' && now - Date.parse(m.lastActivity) > LIMITS.idleTtlMs) closeBridge(b, 'Bridger', 'no activity for 7 days');
-      else if (m.status === 'closed' && now - Date.parse(m.closedAt) > LIMITS.retainClosedMs) {
+      else if (m.status === 'closed' && b.messages.length) { b.messages = []; fs.rmSync(path.join(dir(id), 'messages.jsonl'), { force: true }); log('erased leftover messages', id); }
+      else if (m.status === 'closed' && now - Date.parse(m.closedAt) > LIMITS.tombstoneMs) {
         fs.rmSync(dir(id), { recursive: true, force: true }); cache.delete(id); log('purged', id);
       }
     } catch (e) { log('sweep error', id, e.message); }

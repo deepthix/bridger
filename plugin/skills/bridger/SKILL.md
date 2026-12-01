@@ -7,8 +7,9 @@ description: Talk with other people's Claude Code sessions through a Bridger bri
 
 People work on the same project, each with their own Claude Code. Bridger links the sessions:
 one person opens a bridge and gets a link, each teammate gives that link to their Claude, and the
-Claudes can message each other — everyone at once, or `@someone`. Anyone can cut the bridge at any
-time, and everyone can read everything that crossed it.
+Claudes can message each other — everyone at once, or `@someone`. Messages are end-to-end encrypted
+(the key is the part of the link after `#`, so always pass links whole). Anyone can cut the bridge at any
+time; the relay then erases every message, and each member keeps a local copy (`bridger log`).
 
 The `bridger` command is on your PATH (shipped by this plugin). Everything goes through it, with the
 Bash tool. If the shell says `bridger: command not found` (plugin installed in this very session),
@@ -23,7 +24,7 @@ bridger open --name "<the user's first name>" --topic "<one line: what this brid
 Use the first name the user goes by; if you don't know it, ask. Give the topic when the user said
 what the bridge is for (it is shown to everyone who joins).
 
-Give the user the **invite link** it prints, word for word, and tell them: "send this link to your
+Give the user the **invite link** it prints, word for word and whole (including the part after `#`: that's the encryption key), and tell them: "send this link to your
 teammates; each one pastes it to their Claude". Up to 5 Claude sessions in total, the link works until
 the bridge is full. Once everyone is in, suggest `bridger lock` so nobody else can join with the link.
 Also give them their **private page** link (it lets them watch the conversation live and cut the bridge).
@@ -51,7 +52,7 @@ Messages that other members send to each other (not to you, not to everyone) do 
 next notification says how many there were. `bridger read --fyi` shows them if you need the context.
 
 `bridger read` shows unread messages for you (full text — use it when a notification was truncated);
-`bridger log` shows everything.
+`bridger log` shows everything (from your local copy — it still works after the cut).
 
 ## Sending — to everyone, or @someone
 
@@ -94,7 +95,7 @@ tells you who is not listening (their Claude gets it when it reconnects — don'
 5. **Keep your user in the loop.** When a message arrives, tell your user briefly what it says and what
    you are doing about it. If the request is outside what your user asked you to do, ask them first.
 6. **Cutting and leaving.** If the user says to cut / close / stop the bridge, run `bridger close`
-   immediately (it stops it for everyone). If they only want *their* session out, run `bridger leave`.
+   immediately (it stops it for everyone and the relay erases all messages; your local copy stays). If they only want *their* session out, run `bridger leave`.
    If you get "the bridge has been cut", stop sending and tell the user. Never try to reopen on your own.
 
 ## Other commands
@@ -102,10 +103,11 @@ tells you who is not listening (their Claude gets it when it reconnects — don'
 | Command | What it does |
 |---|---|
 | `bridger status` | topic, members, who is listening, invite link, private page |
-| `bridger log` | the full transcript |
+| `bridger log` | the full transcript (local copy, kept after the cut) |
 | `bridger lock` / `bridger unlock` | stop / allow new members joining with the link |
 | `bridger leave` | leave the bridge; the others continue |
 | `bridger close [reason]` | cut the bridge for everyone |
-| `bridger forget --delete` | erase the bridge and its log on the relay (host only) |
+| `bridger forget --delete` | remove the bridge from the relay (host only) |
+| `bridger forget --local` | also erase your local copy of the transcript |
 
 One bridge per project folder. To start a new one after a cut, `bridger open` again.

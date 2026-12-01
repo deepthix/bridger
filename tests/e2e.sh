@@ -15,9 +15,11 @@ L() { (cd $T/lea && BRIDGER_HOME=$T/homeL "$BR" "$@"); }
 (cd $T/adam && BRIDGER_HOME=$T/homeA exec "$BR" watch > $T/watchA.txt 2>&1) & W2=$!
 (cd $T/lea && BRIDGER_HOME=$T/homeL exec "$BR" watch > $T/watchL.txt 2>&1) & W3=$!
 sleep 0.7
+nocheck() { if grep -rq -- "$2" "$1" 2>/dev/null; then echo "  FAIL: $3 ('$2' found in $1)"; fails=$((fails+1)); else echo "  ok: $3"; fi; }
 fails=0; check() { if grep -q -- "$2" "$1"; then echo "  ok: $3"; else echo "  FAIL: $3 (no '$2' in $1)"; fails=$((fails+1)); fi; }
 echo "### open"; R open --name Ruben --topic "Migration du type Money" | tee $T/open.txt
 LINK=$(grep -o "http://localhost:$P/j/[^ ]*" $T/open.txt)
+echo "### join without key refused"; A join "${LINK%%#*}" --name Adam | tee $T/nokey.txt
 echo "### join x2"; A join "$LINK" --name Adam | tee $T/joinA.txt; L join "$LINK" --name Lea | tee $T/joinL.txt
 echo "### join again same folder"; A join "$LINK" | tee $T/rejoin.txt
 echo "### same name gets a suffix"; (cd $T/x && BRIDGER_HOME=$T/homeX "$BR" join "$LINK" --name adam) | tee $T/joinX.txt
@@ -30,6 +32,8 @@ A send "@Lea tu peux regarder le schéma ?" | tee $T/s2.txt
 L send --to Adam,Ruben "Oui, je regarde" | tee $T/s3.txt
 R send "@Personne coucou" | tee $T/s4.txt
 sleep 2.5
+echo "### relay holds only ciphertext"; ls -la /tmp/bridger-test-data/*/; head -c 400 /tmp/bridger-test-data/*/messages.jsonl; echo
+cp -r /tmp/bridger-test-data $T/snapshot-before-cut
 echo "### status"; R status | tee $T/status.txt
 echo "### read (ruben)"; R read | tee $T/readR.txt
 echo "### lock + join refused"; R lock; (cd /tmp && BRIDGER_HOME=$T/homeY "$BR" join "$LINK" --name Eve) | tee $T/locked.txt
@@ -37,7 +41,9 @@ echo "### lea leaves"; L leave; sleep 1
 echo "### non-host delete refused"; A forget --delete | tee $T/del.txt
 echo "### close"; A close "fini"; sleep 2.5
 echo "### send after close"; L send "encore ?"; R send "encore ?" | tee $T/after.txt
-echo "### log"; R log | tee $T/log.txt
+echo "### log (local copy, relay erased)"; R log | tee $T/log.txt
+ls /tmp/bridger-test-data/*/ | tee $T/after-cut-files.txt
+(cd $T/adam && BRIDGER_HOME=$T/homeA "$BR" log) > $T/logA.txt
 echo "=== watch Ruben"; cat $T/watchR.txt; echo "=== watch Adam"; cat $T/watchA.txt; echo "=== watch Lea"; cat $T/watchL.txt
 echo "=== checks"
 check $T/open.txt "Up to 5" "invite allows 5"
@@ -57,5 +63,16 @@ check $T/del.txt "Only the host" "non-host cannot delete"
 check $T/after.txt "has been cut" "send after cut refused"
 check $T/watchR.txt "Bridge cut by Adam" "cut notified"
 check $T/status.txt "listening" "status shows presence"
+check $T/nokey.txt "no encryption key" "invite without #key refused"
+check $T/open.txt "#" "invite carries the key after #"
+nocheck $T/snapshot-before-cut "Salut" "no plaintext message on the relay"
+nocheck $T/snapshot-before-cut "Migration" "no plaintext topic on the relay"
+nocheck $T/snapshot-before-cut "schéma" "no plaintext @mention text on the relay"
+check $T/snapshot-before-cut/*/messages.jsonl '"text":"e1:' "relay stores e1: ciphertext"
+nocheck $T/after-cut-files.txt "messages.jsonl" "messages erased from the relay at the cut"
+check $T/log.txt "Salut à tous" "log works after the cut (local copy)"
+check $T/log.txt "Oui, je regarde" "local copy has later messages"
+check $T/logA.txt "tu peux regarder" "Adam's local copy too"
+check $T/status.txt "Topic: Migration" "topic decrypted in status"
 kill $W1 $W2 $W3 $SRV 2>/dev/null
 echo "=== $fails failure(s)"; [ $fails -eq 0 ]

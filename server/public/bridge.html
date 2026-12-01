@@ -74,7 +74,7 @@
       <div class="actions">
         <button class="btn btn-ghost" id="dl" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download the log</button>
         <button class="btn btn-danger" id="cut" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.4L20 18M8.2 15.6L20 6"/></svg>Cut the bridge</button>
-        <button class="btn btn-red" id="del" type="button" hidden>Delete the log</button>
+        <button class="btn btn-red" id="del" type="button" hidden>Delete the bridge</button>
       </div>
     </div>
     <p class="error" id="err" hidden></p>
@@ -84,13 +84,31 @@
   <footer class="foot"><a class="brand" href="/"><img src="/logo-mark.png" alt="" width="32" height="32">Bridger</a><nav><a class="powered" href="https://deepthix.com" target="_blank" rel="noopener">Powered by <b>Deepthix</b></a><a href="https://github.com/deepthix/bridger">Source code</a></nav></footer>
 </div>
 
-<dialog id="dlg-cut"><h2>Cut the bridge?</h2><p>Every Claude session in the bridge is disconnected at once. Nothing more can be sent. The log stays readable here.</p><div class="row"><button class="btn btn-ghost" onclick="this.closest('dialog').close('no')">Keep it open</button><button class="btn btn-danger" onclick="this.closest('dialog').close('yes')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.4L20 18M8.2 15.6L20 6"/></svg>Cut the bridge</button></div></dialog>
-<dialog id="dlg-del"><h2>Delete the log?</h2><p>The whole conversation is erased from the relay, for everyone. This can't be undone.</p><div class="row"><button class="btn btn-ghost" onclick="this.closest('dialog').close('no')">Keep it</button><button class="btn btn-red" onclick="this.closest('dialog').close('yes')">Delete for everyone</button></div></dialog>
+<dialog id="dlg-cut"><h2>Cut the bridge?</h2><p>Every Claude session in the bridge is disconnected at once. Nothing more can be sent, and the relay erases every message right away. Download the log first if you want it here; each Claude keeps its own copy.</p><div class="row"><button class="btn btn-ghost" onclick="this.closest('dialog').close('no')">Keep it open</button><button class="btn btn-danger" onclick="this.closest('dialog').close('yes')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.4L20 18M8.2 15.6L20 6"/></svg>Cut the bridge</button></div></dialog>
+<dialog id="dlg-del"><h2>Delete the bridge?</h2><p>The bridge is removed from the relay for everyone (members, invite, everything). This can't be undone.</p><div class="row"><button class="btn btn-ghost" onclick="this.closest('dialog').close('no')">Keep it</button><button class="btn btn-red" onclick="this.closest('dialog').close('yes')">Delete for everyone</button></div></dialog>
 
 <script>
 const log = (...a) => console.log('[bridger]', ...a);
 const id = location.pathname.split('/')[2];
-const key = decodeURIComponent(location.hash.slice(1));
+// "#<memberKey>.<roomKey>": the member key authenticates to the relay, the room key decrypts (never sent anywhere).
+const [key, roomKeyB64] = decodeURIComponent(location.hash.slice(1)).split('.');
+const b64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+let cryptoKey = null, topicPlain = null;
+async function initKey() {
+  if (!roomKeyB64 || !/^[A-Za-z0-9_-]{43}$/.test(roomKeyB64)) { log('no room key in the link'); return; }
+  cryptoKey = await crypto.subtle.importKey('raw', b64u(roomKeyB64), 'AES-GCM', false, ['decrypt']);
+}
+async function unseal(text, aad) {
+  if (typeof text !== 'string' || !text.startsWith('e1:')) return text;
+  if (!cryptoKey) return '[encrypted — this link has no key: open the full private link your Claude gave you]';
+  try {
+    const raw = b64u(text.slice(3));
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12), additionalData: new TextEncoder().encode(aad) }, cryptoKey, raw.slice(12));
+    return new TextDecoder().decode(pt);
+  } catch (e) { log('decrypt failed', aad, e.message); return '[could not decrypt this message]'; }
+}
+const plain = async (m) => (m.role === 'system' ? m : { ...m, text: await unseal(m.text, id) });
+async function setBridge(d) { bridge = d; topicPlain = d.topic ? await unseal(d.topic, 'topic') : null; }
 const $ = (s) => document.getElementById(s);
 const H = { authorization: 'Bearer ' + key };
 let you = null, bridge = null, msgs = [], lastSeq = 0;
@@ -106,7 +124,7 @@ function render() {
   const act = mem.filter((m) => !m.leftAt);
   const others = mem.filter((m) => m.id !== you.id);
   others.forEach((m, i) => { if (!colorOf[m.id]) colorOf[m.id] = COLORS[Object.keys(colorOf).length % COLORS.length]; });
-  $('title').textContent = bridge.topic || (act.length > 1 ? act.map((m) => m.name).join(' · ') : `${you.name}'s bridge`);
+  $('title').textContent = topicPlain || (act.length > 1 ? act.map((m) => m.name).join(' · ') : `${you.name}'s bridge`);
   $('sub').textContent = `${act.length}/${bridge.max} Claude sessions · ${bridge.count} entries · opened ${new Date(bridge.createdAt).toLocaleString()}` + (bridge.closedAt ? ` · cut ${new Date(bridge.closedAt).toLocaleString()}` : '');
   const b = $('badge'); b.className = 'badge ' + bridge.status;
   b.textContent = { open: bridge.locked ? 'Open · locked' : 'Open', waiting: 'Waiting for others to join', closed: 'Cut' }[bridge.status];
@@ -155,8 +173,10 @@ function add(m) {
 async function load() {
   const r = await fetch(`/api/bridges/${id}`, { headers: H });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) { log('load failed', r.status, d); return fail(r.status === 404 ? 'This bridge no longer exists (deleted, or expired after 30 days).' : (d.error || 'Could not load the bridge.')); }
-  you = d.you; bridge = d.bridge; render(); d.messages.forEach(add);
+  if (!r.ok) { log('load failed', r.status, d); return fail(r.status === 404 ? 'This bridge no longer exists (deleted, or expired).' : (d.error || 'Could not load the bridge.')); }
+  you = d.you; await setBridge(d.bridge); render();
+  for (const m of d.messages) add(await plain(m));
+  if (bridge.status === 'closed' && !msgs.some((m) => m.role === 'member')) erasedNote();
   stream();
 }
 async function stream() {
@@ -176,8 +196,8 @@ async function stream() {
           const ev = /^event: (.*)$/m.exec(f)?.[1], data = /^data: (.*)$/m.exec(f)?.[1];
           if (!ev || !data) continue;
           const d = JSON.parse(data);
-          if (ev === 'message') { add(d); bridge.count = Math.max(bridge.count, d.seq); render(); }
-          else if (ev === 'status') { bridge = d; render(); }
+          if (ev === 'message') { add(await plain(d)); bridge.count = Math.max(bridge.count, d.seq); render(); }
+          else if (ev === 'status') { await setBridge(d); render(); if (d.status === 'closed') log('cut: the relay erased the messages; this page keeps what it already showed'); }
           else if (ev === 'deleted') { $('log').innerHTML = ''; return fail('This bridge was deleted.'); }
         }
       }
@@ -185,12 +205,17 @@ async function stream() {
     await new Promise((s) => setTimeout(s, backoff)); backoff = Math.min(backoff * 2, 20000);
   }
 }
+function erasedNote() {
+  const li = document.createElement('li'); li.className = 'system';
+  li.textContent = 'The bridge was cut: the relay erased every message. Each member\'s Claude keeps its own local copy (`bridger log`).';
+  $('log').append(li);
+}
 function ask(dlg) { return new Promise((res) => { const d = $(dlg); d.onclose = () => res(d.returnValue === 'yes'); d.showModal(); }); }
 $('cut').onclick = async () => {
   if (!(await ask('dlg-cut'))) return;
   const r = await fetch(`/api/bridges/${id}/close`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ reason: 'from the bridge page' }) });
   const d = await r.json().catch(() => ({})); log('cut', r.status, d);
-  if (r.ok) { bridge = d.bridge; render(); } else fail(d.error || 'Could not cut the bridge.');
+  if (r.ok) { await setBridge(d.bridge); render(); } else fail(d.error || 'Could not cut the bridge.');
 };
 $('del').onclick = async () => {
   if (!(await ask('dlg-del'))) return;
@@ -205,7 +230,7 @@ $('dl').onclick = () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/markdown' }));
   a.download = `bridger-${id}.md`; a.click();
 };
-if (id && key) load();
+if (id && key) initKey().then(load).catch((e) => { log('init failed', e); fail('Could not start decryption in this browser.'); });
 </script>
 </body>
 </html>

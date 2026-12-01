@@ -5,16 +5,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
+import crypto from 'node:crypto';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const DEFAULT_SERVER = process.env.BRIDGER_SERVER || 'https://bridger.deepthix.com';
 const HOME = process.env.BRIDGER_HOME || path.join(os.homedir(), '.bridger');
 const STATE = path.join(HOME, 'state.json');
 const MONITORS = path.join(HOME, 'monitors');
 const LOGFILE = path.join(HOME, 'bridger.log');
+const TRANSCRIPTS = path.join(HOME, 'transcripts'); // local decrypted copy of each bridge (the relay erases everything at the cut)
 const NOTIFY_MAX = 6000; // chars of a message shown inline in a notification
 
 fs.mkdirSync(MONITORS, { recursive: true });
+fs.mkdirSync(TRANSCRIPTS, { recursive: true, mode: 0o700 });
 
 // ---------- logging (file, so stdout stays clean for Claude) ----------
 function dlog(...a) {
@@ -106,7 +109,7 @@ function parseArgs(argv, stopAtText) {
   }
   return { flags, rest };
 }
-const BOOL_FLAGS = new Set(['all', 'force', 'delete', 'help']);
+const BOOL_FLAGS = new Set(['all', 'force', 'delete', 'help', 'local', 'fyi']);
 async function readStdin() {
   if (process.stdin.isTTY) return '';
   const chunks = []; for await (const c of process.stdin) chunks.push(c);
@@ -133,7 +136,60 @@ function fmtMsg(m, b) {
   return `#${m.seq} ${fmtTime(m.at)} ${who} ${mine ? (m.to ? `to ${m.to.join(', ')}` : 'to everyone') : toLabel(m, b.name)}:\n${m.text}\n`;
 }
 function syncFromBridge(dir, bridge) {
-  updateBridge(dir, (x) => x && x.id === bridge.id ? { ...x, status: bridge.status, topic: bridge.topic, members: (bridge.members || []).filter((m) => !m.leftAt).map((m) => m.name) } : x);
+  updateBridge(dir, (x) => x && x.id === bridge.id ? { ...x, status: bridge.status, topic: bridge.topic ? plainTopic(x.roomKey, bridge.topic) : x.topic, members: (bridge.members || []).filter((m) => !m.leftAt).map((m) => m.name) } : x);
+}
+
+// ---------- end-to-end encryption ----------
+// The room key is created by the host's CLI and only travels inside links, after "#": browsers never send the
+// fragment to a server, and this CLI never sends it either. The relay stores "e1:" + base64url(iv | ciphertext | tag).
+// AAD = bridge id for messages, "topic" for the topic (sealed before the id exists).
+const PLAIN_MAX = 64 * 1024;
+const newRoomKey = () => crypto.randomBytes(32).toString('base64url');
+const validRoomKey = (k) => typeof k === 'string' && /^[A-Za-z0-9_-]{43}$/.test(k);
+function seal(roomKey, aad, text) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', Buffer.from(roomKey, 'base64url'), iv);
+  c.setAAD(Buffer.from(aad));
+  const ct = Buffer.concat([c.update(String(text), 'utf8'), c.final()]);
+  return 'e1:' + Buffer.concat([iv, ct, c.getAuthTag()]).toString('base64url');
+}
+function unseal(roomKey, aad, text) {
+  if (typeof text !== 'string' || !text.startsWith('e1:')) return text;
+  try {
+    const raw = Buffer.from(text.slice(3), 'base64url');
+    const d = crypto.createDecipheriv('aes-256-gcm', Buffer.from(roomKey, 'base64url'), raw.subarray(0, 12));
+    d.setAAD(Buffer.from(aad)); d.setAuthTag(raw.subarray(raw.length - 16));
+    return Buffer.concat([d.update(raw.subarray(12, raw.length - 16)), d.final()]).toString('utf8');
+  } catch (e) { dlog('decrypt failed', aad, e.message); return '[could not decrypt this message — wrong or missing room key]'; }
+}
+const plainMsg = (b, m) => (m.role === 'system' ? m : { ...m, text: unseal(b.roomKey, b.id, m.text) });
+const plainTopic = (roomKey, t) => (t ? unseal(roomKey, 'topic', t) : null);
+function needKey(b) {
+  if (!validRoomKey(b.roomKey)) { console.log('This bridge was opened with an older Bridger, without end-to-end encryption. Open a new one (`bridger open --force`).'); process.exit(2); }
+  return b;
+}
+// Local transcript: every message (decrypted) appended once, in order. Callers pass ranges starting at or before
+// savedSeq + 1, so the file has no gaps.
+const transcriptFile = (b) => path.join(TRANSCRIPTS, `${b.id}.jsonl`);
+function remember(b, msgs) {
+  const cur = readState().bridges[b.dir];
+  const saved = cur?.id === b.id ? cur.savedSeq || 0 : 0;
+  const fresh = msgs.filter((m) => m.seq > saved).sort((x, y) => x.seq - y.seq);
+  if (!fresh.length) return;
+  fs.appendFileSync(transcriptFile(b), fresh.map((m) => JSON.stringify(plainMsg(b, m)) + '\n').join(''), { mode: 0o600 });
+  const top = fresh.at(-1).seq;
+  updateBridge(b.dir, (x) => x && x.id === b.id ? { ...x, savedSeq: Math.max(x.savedSeq || 0, top) } : x);
+  dlog('transcript +', fresh.length, b.id, 'up to', top);
+}
+function readTranscript(b) {
+  try { return fs.readFileSync(transcriptFile(b), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; }
+}
+// "@Adam @Lea, text" → { to: ['Adam','Lea'], text } (names go in clear so the relay can route; the text is sealed)
+function splitMentions(text) {
+  const to = []; let rest = text; let m;
+  const re = /^\s*@([^\s,:;/@]+)[\s,:;]*/;
+  while ((m = re.exec(rest))) { to.push(m[1]); rest = rest.slice(m[0].length); }
+  return { to, text: rest };
 }
 
 // ---------- commands ----------
@@ -147,16 +203,20 @@ async function cmdOpen({ flags }) {
   const server = (flags.server || DEFAULT_SERVER).replace(/\/$/, '');
   const name = flags.name || defaultName();
   const topic = typeof flags.topic === 'string' ? flags.topic : '';
-  const r = await call(server, 'POST', '/api/bridges', { body: { name, topic, client: `cli/${VERSION}` } });
-  updateBridge(dir, () => ({ id: r.id, key: r.key, member: r.member, name: r.name, host: true, server, invite: r.invite, view: r.view, status: 'waiting', topic: r.bridge.topic, members: [r.name], lastSeq: 0, readSeq: 0, createdAt: new Date().toISOString() }));
-  dlog('open', r.id, 'dir', dir, 'topic', !!topic);
+  const roomKey = newRoomKey();
+  const r = await call(server, 'POST', '/api/bridges', { body: { name, topic: topic ? seal(roomKey, 'topic', topic) : undefined, client: `cli/${VERSION}` } });
+  const invite = `${r.invite}#${roomKey}`; const view = `${r.view}.${roomKey}`;
+  updateBridge(dir, () => ({ id: r.id, key: r.key, roomKey, member: r.member, name: r.name, host: true, server, invite, view, status: 'waiting', topic: topic || null, members: [r.name], lastSeq: 0, readSeq: 0, savedSeq: 0, createdAt: new Date().toISOString() }));
+  remember({ id: r.id, dir, roomKey }, r.bridge.messages || []);
+  dlog('open', r.id, 'dir', dir, 'topic', !!topic, 'e2e');
   const mon = liveMonitors().some((m) => m.cwd === dir);
-  console.log(`Bridge opened (${r.id}) for ${dir}. You are "${r.name}".${r.bridge.topic ? `\nTopic: ${r.bridge.topic}` : ''}
+  console.log(`Bridge opened (${r.id}) for ${dir}. You are "${r.name}".${topic ? `\nTopic: ${topic}` : ''}
 
 INVITE LINK — give it to your teammates; each one pastes it to their Claude. Up to ${r.bridge.max} Claude sessions in total (you included). Lock it with \`bridger lock\` once everyone is in:
-${r.invite}
+${invite}
 
-Your private page (see everything that crosses, cut the bridge): ${r.view}
+End-to-end encrypted: the key is the part of the link after "#" — the relay never sees it, only scrambled text.
+Your private page (watch everything live, cut the bridge): ${view}
 ${mon ? 'Listening: messages for you will arrive in this session automatically.' : 'Not listening yet: run `bridger watch` with the Monitor tool (or `bridger wait` in the background) to receive messages.'}`);
 }
 
@@ -168,6 +228,8 @@ async function cmdJoin({ flags, rest }) {
   if (!m) { console.log('That is not a Bridger invite link (expected …/j/<id>.<secret>).'); process.exit(2); }
   if (u.protocol !== 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(u.hostname)) { console.log('Refusing a plain http:// invite link (your key would travel unencrypted). Ask for the https:// link.'); process.exit(2); }
   const [, id, invite] = m;
+  const roomKey = u.hash.slice(1);
+  if (!validRoomKey(roomKey)) { console.log('This invite link has no encryption key (the part after "#"). Copy the whole link, including what follows #.'); process.exit(2); }
   const server = u.origin;
   const dir = anchorDir();
   const existing = readState().bridges[dir];
@@ -178,26 +240,33 @@ async function cmdJoin({ flags, rest }) {
   const r = await call(server, 'POST', `/api/bridges/${id}/join`, { body: { invite, name: flags.name || defaultName(), client: `cli/${VERSION}` } });
   const full = await call(server, 'GET', `/api/bridges/${id}`, { key: r.key });
   const last = full.messages.at(-1)?.seq || 0;
-  const st = { id, key: r.key, member: r.member, name: r.name, host: false, server, invite: link.trim(), view: r.view, status: r.bridge.status, topic: r.bridge.topic, members: r.bridge.members.filter((x) => !x.leftAt).map((x) => x.name), lastSeq: last, readSeq: last, createdAt: new Date().toISOString() };
+  const topic = plainTopic(roomKey, r.bridge.topic);
+  const st = { id, key: r.key, roomKey, member: r.member, name: r.name, host: false, server, invite: link.trim(), view: `${r.view}.${roomKey}`, status: r.bridge.status, topic, members: r.bridge.members.filter((x) => !x.leftAt).map((x) => x.name), lastSeq: last, readSeq: last, savedSeq: 0, createdAt: new Date().toISOString() };
   updateBridge(dir, () => st);
-  dlog('join', id, 'dir', dir, 'as', r.member);
-  const msgs = full.messages.filter((x) => x.role === 'member' && forMe(x, r.name));
+  remember({ ...st, dir }, full.messages);
+  dlog('join', id, 'dir', dir, 'as', r.member, 'e2e');
+  const msgs = full.messages.filter((x) => x.role === 'member' && forMe(x, r.name)).map((x) => plainMsg(st, x));
   const mon = liveMonitors().some((x) => x.cwd === dir);
-  console.log(`Joined bridge ${id}. You are "${r.name}"${r.name !== (flags.name || defaultName()) ? ' (name was taken, so a number was added)' : ''}.${r.bridge.topic ? `\nTopic: ${r.bridge.topic}` : ''}
+  console.log(`Joined bridge ${id}. You are "${r.name}"${r.name !== (flags.name || defaultName()) ? ' (name was taken, so a number was added)' : ''}. End-to-end encrypted.${topic ? `\nTopic: ${topic}` : ''}
 In the bridge: ${listNames(others(r.bridge, r.member))} + you (${r.bridge.members.filter((x) => !x.leftAt).length}/${r.bridge.max}).
-Your private page (see everything that crosses, cut the bridge): ${r.view}
+Your private page (watch everything live, cut the bridge): ${st.view}
 ${mon ? 'Listening: messages for you will arrive in this session automatically.' : 'Not listening yet: run `bridger watch` with the Monitor tool (or `bridger wait` in the background) to receive messages.'}`);
   if (msgs.length) { console.log('\nAlready sent before you joined:'); for (const x of msgs) console.log(fmtMsg(x, st)); }
 }
 
 async function cmdSend({ flags, rest }) {
-  const b = need(currentBridge());
+  const b = needKey(need(currentBridge()));
   let text = rest.join(' ');
   if (!text || text === '-') text = await readStdin();
   if (flags.file) text = fs.readFileSync(flags.file, 'utf8');
   if (!text.trim()) { console.log('Nothing to send. Usage: bridger send [--to Name,Name] "message"  (or start the message with @Name, or pipe text on stdin)'); process.exit(2); }
   try {
-    const r = await call(b.server, 'POST', `/api/bridges/${b.id}/messages`, { key: b.key, body: { text, to: typeof flags.to === 'string' ? flags.to : undefined } });
+    let to = typeof flags.to === 'string' ? flags.to : undefined;
+    if (!to) { const sm = splitMentions(text); if (sm.to.length) { to = sm.to.join(','); text = sm.text; } }
+    if (!text.trim()) { console.log('Nothing to send after the @names.'); process.exit(2); }
+    if (Buffer.byteLength(text) > PLAIN_MAX) { console.log(`Not sent: message too long (max ${PLAIN_MAX / 1024} KB). Split it or summarize.`); process.exit(3); }
+    const r = await call(b.server, 'POST', `/api/bridges/${b.id}/messages`, { key: b.key, body: { text: seal(b.roomKey, b.id, text), to } });
+    dlog('send', b.id, '#', r.message.seq, 'to', to || 'everyone', 'bytes', Buffer.byteLength(text));
     syncFromBridge(b.dir, r.bridge);
     if (!r.recipients.length) { console.log(`Saved #${r.message.seq}. Nobody else is in the bridge yet — it will be there when they join.`); return; }
     const on = r.recipients.filter((x) => x.listening).map((x) => x.name); const off = r.recipients.filter((x) => !x.listening).map((x) => x.name);
@@ -211,9 +280,14 @@ async function cmdSend({ flags, rest }) {
   }
 }
 
+// Fetches from min(after, savedSeq) so the local transcript stays contiguous, then returns decrypted messages > after.
 async function fetchAll(b, after = 0) {
-  const r = await call(b.server, 'GET', `/api/bridges/${b.id}?after=${after}`, { key: b.key });
+  needKey(b);
+  const from = Math.min(after, b.savedSeq || 0);
+  const r = await call(b.server, 'GET', `/api/bridges/${b.id}?after=${from}`, { key: b.key });
   syncFromBridge(b.dir, r.bridge);
+  remember(b, r.messages);
+  r.messages = r.messages.filter((m) => m.seq > after).map((m) => plainMsg(b, m));
   return r;
 }
 
@@ -239,7 +313,7 @@ async function cmdStatus() {
   const status = remote?.status || b.status;
   const mon = liveMonitors().some((m) => m.cwd === b.dir);
   const mem = remote ? remote.members.filter((m) => !m.leftAt).map((m) => `${m.name}${m.id === meOf(b) ? ' (you)' : ''}${m.host ? ' [host]' : ''} — ${m.listening ? 'listening' : 'not listening'}`).join('\n  ') : (b.members || []).join(', ');
-  console.log(`Bridge ${b.id} — ${status}${remote?.locked ? ' — locked (no new member)' : ''}${remote?.topic ? `\nTopic: ${remote.topic}` : ''}
+  console.log(`Bridge ${b.id} — ${status}${remote?.locked ? ' — locked (no new member)' : ''} — end-to-end encrypted${remote?.topic ? `\nTopic: ${plainTopic(b.roomKey, remote.topic)}` : ''}
 Members (${remote ? remote.members.filter((m) => !m.leftAt).length : '?'}/${remote?.max || 5}):
   ${mem}
 You: ${b.name} · folder: ${b.dir}
@@ -266,28 +340,33 @@ async function cmdLeave() {
 
 async function cmdClose({ flags, rest }) {
   const b = need(currentBridge());
+  if (b.roomKey) try { await fetchAll(b, b.savedSeq || 0); } catch (e) { dlog('close: last sync failed', e.message); }
   try {
     await call(b.server, 'POST', `/api/bridges/${b.id}/close`, { key: b.key, body: { reason: flags.reason || rest.join(' ') || '' } });
   } catch (e) { if (e.status !== 404) throw e; }
   updateBridge(b.dir, (x) => x && { ...x, status: 'closed' });
-  console.log(`Bridge ${b.id} cut for everyone. Nothing more can cross. The full log stays readable on ${b.view} (deleted after 30 days, or now with \`bridger forget --delete\`).`);
+  console.log(`Bridge ${b.id} cut for everyone. Nothing more can cross, and the relay has erased every message. Your local copy: \`bridger log\` (${transcriptFile(b)}).`);
 }
 
+// The relay erases everything at the cut, so the log is the local transcript (synced first when the relay still has it).
 async function cmdLog() {
   const b = need(currentBridge());
-  const r = await fetchAll(b, 0);
-  console.log(`Bridge ${b.id} — ${r.bridge.status} — ${r.messages.length} entries — ${b.view}\n`);
-  for (const m of r.messages) console.log(fmtMsg(m, b));
+  let status = b.status;
+  if (status !== 'closed') try { status = (await fetchAll(b, b.savedSeq || 0)).bridge.status; } catch (e) { dlog('log: sync failed', e.message); }
+  const all = readTranscript(b);
+  console.log(`Bridge ${b.id} — ${status} — ${all.length} entries — local copy: ${transcriptFile(b)}\n`);
+  for (const m of all) console.log(fmtMsg(m, b));
 }
 
 async function cmdForget({ flags }) {
   const b = need(currentBridge());
   if (flags.delete) {
-    try { await call(b.server, 'DELETE', `/api/bridges/${b.id}`, { key: b.key }); console.log('Deleted on the relay (everyone loses the log).'); }
+    try { await call(b.server, 'DELETE', `/api/bridges/${b.id}`, { key: b.key }); console.log('Deleted on the relay.'); }
     catch (e) { console.log(`Not deleted: ${e.message}`); if (e.status === 403) { console.log('Kept locally too.'); process.exit(3); } }
   }
   updateBridge(b.dir, () => undefined);
-  console.log(`Forgot bridge ${b.id} locally.`);
+  if (flags.local) fs.rmSync(transcriptFile(b), { force: true });
+  console.log(`Forgot bridge ${b.id} locally.${flags.local ? ' Local transcript erased.' : ` Local transcript kept: ${transcriptFile(b)} (\`--local\` erases it).`}`);
 }
 
 // Blocking wait for the next message for me (for agents without a Monitor). Exits after one batch.
@@ -352,6 +431,10 @@ async function cmdWatch({ flags }) {
             if (!ev || !data) continue;
             const d = JSON.parse(data);
             if (ev === 'message') {
+              const cur = readState().bridges[dir];
+              if (cur?.id === b.id && d.seq > (cur.savedSeq || 0) + 1) { try { await fetchAll({ ...cur, dir }, cur.savedSeq || 0); } catch (e) { dlog('watch: gap fill failed', e.message); } }
+              remember({ ...b, dir }, [d]);
+              if (d.role !== 'system') d.text = unseal(b.roomKey, b.id, d.text);
               updateBridge(dir, (x) => x && x.id === b.id ? { ...x, lastSeq: Math.max(x.lastSeq || 0, d.seq) } : x);
               if (d.member === meOf(b)) continue; // my own message
               if (d.role === 'system') { if (d.seq > 1) out(`[bridger] ${d.text}`); continue; }
@@ -387,11 +470,14 @@ function help() {
   bridger wait [--timeout 600]            block until someone writes to you (no Monitor needed)
   bridger watch                           stream incoming messages (used by the plugin monitor)
   bridger status                          members, who is listening, link, private page
-  bridger log                             everything that crossed the bridge
+  bridger log                             everything that crossed (your local copy; kept after the cut)
   bridger lock | unlock                   stop / allow new members joining with the link
   bridger leave                           leave the bridge; the others continue
   bridger close [reason]                  cut the bridge for everyone (anyone can, at any time)
-  bridger forget [--delete]               drop the bridge locally (--delete wipes it on the relay; host only)
+  bridger forget [--delete] [--local]     drop the bridge locally (--delete: on the relay too; --local: erase your copy)
+
+Messages are end-to-end encrypted (AES-256-GCM); the key only travels in links, after "#".
+When the bridge is cut, the relay erases every message; each member keeps a local copy (\`bridger log\`).
 
 Relay: ${DEFAULT_SERVER} (override with BRIDGER_SERVER). Debug log: ${LOGFILE}`);
 }
