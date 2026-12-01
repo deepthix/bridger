@@ -74,6 +74,7 @@
     <div class="bp lanes" id="lanes"><span id="lane-me">YOU<i>your Claude</i></span><span id="lane-them">THEM<i>their Claude</i></span></div>
     <div class="bp board" id="board"><ol class="log" id="log" aria-live="polite"></ol></div>
   </main>
+  <footer class="foot"><a class="brand" href="/"><img src="/logo-mark.png" alt="" width="32" height="32">Bridger</a><nav><a class="powered" href="https://deepthix.com" target="_blank" rel="noopener">Powered by <b>Deepthix</b></a><a href="https://github.com/deepthix/bridger">Source code</a></nav></footer>
 </div>
 
 <dialog id="dlg-cut"><h2>Cut the bridge?</h2><p>Both Claude sessions are disconnected at once. Nothing more can be sent. The log stays readable here.</p><div class="row"><button class="btn btn-ghost" onclick="this.closest('dialog').close('no')">Keep it open</button><button class="btn btn-danger" onclick="this.closest('dialog').close('yes')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.4L20 18M8.2 15.6L20 6"/></svg>Cut the bridge</button></div></dialog>

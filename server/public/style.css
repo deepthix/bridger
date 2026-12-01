@@ -82,3 +82,9 @@ footer.foot a:hover { color: var(--text); }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } html { scroll-behavior: auto; } }
 [hidden] { display: none !important; }
+
+/* Powered by Deepthix */
+.powered { display: inline-flex; align-items: center; gap: 9px; font: 500 12.5px/1 var(--mono); letter-spacing: .04em; color: var(--muted); text-decoration: none; border: 1px solid var(--line); background: rgba(11,14,20,.6); padding: 8px 13px; border-radius: 999px; transition: border-color .2s, color .2s; }
+.powered b { color: var(--text); font-weight: 600; letter-spacing: .02em; }
+.powered::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+.powered:hover { color: var(--text); border-color: var(--amber); }
