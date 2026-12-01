@@ -202,6 +202,26 @@ setInterval(() => {
   for (const set of streams.values()) for (const s of set) write(s, `: ping ${Date.now()}\n\n`);
 }, 20e3).unref();
 
+// ---------- public counters ----------
+// Bridges are erased after the cut, so totals live in their own file: data/stats.json (not a bridge dir, the sweep
+// skips it). Only counts, nothing about who or what. Seeded once from the bridges on disk if the file is missing.
+const STATS_FILE = path.join(DATA, 'stats.json');
+const stats = (() => {
+  try { const s = JSON.parse(fs.readFileSync(STATS_FILE, 'utf8')); log('stats loaded', JSON.stringify(s)); return s; }
+  catch {
+    const ids = fs.readdirSync(DATA).filter(validId);
+    const s = { bridges: ids.length, claudes: 0, since: new Date().toISOString() };
+    log('stats seeded from disk', JSON.stringify(s));
+    return s;
+  }
+})();
+function saveStats() {
+  try { const tmp = `${STATS_FILE}.tmp`; fs.writeFileSync(tmp, JSON.stringify(stats), { mode: 0o600 }); fs.renameSync(tmp, STATS_FILE); }
+  catch (e) { log('stats save failed', e.message); }
+}
+function bump(field) { stats[field] = (stats[field] || 0) + 1; saveStats(); log('stats', field, stats[field]); }
+if (!fs.existsSync(STATS_FILE)) saveStats();
+
 // ---------- rate limit (creation) ----------
 const created = new Map(); // ip -> [timestamps]
 function allowCreate(ip) {
@@ -232,6 +252,7 @@ async function api(req, res, parts) {
     const meta = { id: bid, status: 'waiting', e2e: true, topic: cleanTopic(body.topic), createdAt: now, lastActivity: now, count: 0, inviteHash: sha(invite), locked: false, members: [host] };
     const b = { meta, messages: [] };
     cache.set(bid, b); saveMeta(b);
+    bump('bridges'); bump('claudes');
     system(b, `Bridge opened by ${host.name}. Messages are end-to-end encrypted. Up to ${LIMITS.maxMembers} Claude sessions can join with the invite link.`);
     log('created', bid, 'host=', host.name, 'topic=', meta.topic ? 'yes' : 'no');
     return send(res, 201, {
@@ -271,6 +292,7 @@ async function api(req, res, parts) {
     system(b, `${name} joined. ${act.length}/${LIMITS.maxMembers} in the bridge: ${names(act)}.`);
     broadcast(id, 'status', publicMeta(b.meta));
     log('joined', id, 'member=', mem.id, name, `${act.length}/${LIMITS.maxMembers}`);
+    bump('claudes');
     return send(res, 200, { id, member: mem.id, name, key, view: `${PUBLIC_URL}/b/${id}#${key}`, bridge: publicMeta(b.meta) });
   }
 
@@ -421,6 +443,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (parts[0] === 'api' && parts[1] === 'bridges') return await api(req, res, parts);
     if (u.pathname === '/api/health') return send(res, 200, { ok: true });
+    if (u.pathname === '/api/stats' && req.method === 'GET') return send(res, 200, { bridges: stats.bridges, claudes: stats.claudes }, { 'cache-control': 'public, max-age=30' });
     if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405, 'Method not allowed.');
     if (parts[0] === 'j' && parts[1]) return serveFile(res, 'join.html') || fail(res, 404, 'missing page');
     if (parts[0] === 'b' && parts[1]) return serveFile(res, 'bridge.html') || fail(res, 404, 'missing page');

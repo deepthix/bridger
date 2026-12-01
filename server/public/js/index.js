@@ -48,3 +48,28 @@ cutBtn.addEventListener('click', () => {
 replay.addEventListener('click', play);
 const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) { play(); io.disconnect(); } }, { threshold: .3 });
 io.observe(demo);
+
+// live counters (relay totals, no personal data): /api/stats → { bridges, claudes }
+(async () => {
+  const box = document.getElementById('live-stats');
+  if (!box) return;
+  try {
+    const r = await fetch('/api/stats', { cache: 'no-cache' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const s = await r.json();
+    console.log('[bridger] stats', s);
+    if (!(s.bridges > 0)) return; // nothing to brag about yet: keep it hidden
+    const fmt = (n) => Number(n || 0).toLocaleString('en-US');
+    const count = (el, to) => {
+      if (reduced || to < 10) { el.textContent = fmt(to); return; }
+      const t0 = performance.now(), d = 1200;
+      const step = (t) => { const k = Math.min(1, (t - t0) / d); el.textContent = fmt(Math.round(to * (1 - Math.pow(1 - k, 3)))); if (k < 1) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    };
+    box.hidden = false;
+    if (s.bridges === 1) document.getElementById('lbl-bridges').textContent = 'bridge opened';
+    if (s.claudes === 1) document.getElementById('lbl-claudes').textContent = 'Claude session connected';
+    count(document.getElementById('stat-bridges'), s.bridges);
+    count(document.getElementById('stat-claudes'), s.claudes);
+  } catch (e) { console.warn('[bridger] stats unavailable', e); }
+})();
