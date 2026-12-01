@@ -1,5 +1,5 @@
 /* Bridger — shared styles. Direction « Blueprint » (design/refonte/c-*.png), palette Night Terminal (brand/palette.json). */
-@import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('/fonts/fonts.css');
 
 :root {
   --bg: #0B0E14; --bg2: #0D121B; --surface: #111725; --border: #232A38; --line: rgba(79, 216, 232, .22); --line-soft: rgba(79, 216, 232, .07);
