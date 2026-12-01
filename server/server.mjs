@@ -14,6 +14,8 @@ const HOST = process.env.HOST || '127.0.0.1';
 const DATA = path.resolve(process.env.BRIDGER_DATA || path.join(ROOT, 'data'));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PLUGIN_DIR = path.resolve(process.env.BRIDGER_PLUGIN_DIR || path.join(ROOT, '..', 'plugin'));
+// Bridge data is private to this process's user: files 0600, folders 0700.
+process.umask(0o077);
 const PUBLIC_URL = (process.env.BRIDGER_PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
 
 const LIMITS = {
@@ -31,6 +33,13 @@ const LIMITS = {
   maxMembers: 5,                 // a bridge is a room of up to 5 Claude sessions
   preJoinMax: 20,                // messages that can wait before anyone joins
   streamsPerBridge: 40,
+  streamsPerMember: 4,           // a CLI watcher + a couple of browser tabs
+  streamsTotal: 2000,
+  streamBufferBytes: 1024 * 1024, // a live stream that stops reading is dropped past this backlog
+  perBridgeWindowMax: 300,       // all members together, per perMemberWindowMs (rejoining doesn't reset it)
+  bridgeBytes: 20 * 1024 * 1024, // total stored text per bridge
+  memberRecords: 30,             // joins over the life of a bridge (leave + rejoin can't grow it forever)
+  reasonLen: 60,
 };
 
 const log = (...a) => console.log(new Date().toISOString(), '[bridger]', ...a);
@@ -42,10 +51,18 @@ const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const safeEq = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{6,32}$/.test(id);
 // Names are used for @mentions: one word, no spaces, no @ , : brackets or control chars.
-const cleanName = (n, dflt) => (String(n || '').replace(/[\u0000-\u001f<>@,:;\[\]⟦⟧"'`/\\]/g, '').trim().replace(/\s+/g, '-').slice(0, LIMITS.nameLen) || dflt);
+// NFKC + letters/digits/_ . - only: no invisible or bidi characters, so "Alice" can't be faked by "Alice\u200b".
+const RESERVED = new Set(['bridger', 'system', 'relay', 'you', 'everyone', 'all']);
+const cleanName = (n, dflt) => {
+  const v = String(n || '').normalize('NFKC').trim().replace(/\s+/g, '-').replace(/[^\p{L}\p{N}_.-]/gu, '').slice(0, LIMITS.nameLen);
+  return v && !RESERVED.has(v.toLowerCase()) ? v : dflt;
+};
+// Cut reason: short, one line, plain words only (it is shown in clear to every member).
+const cleanReason = (r) => String(r || '').normalize('NFKC').replace(/[^\p{L}\p{N} .,'-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, LIMITS.reasonLen);
 // End-to-end encryption: clients encrypt with a room key that only travels in the link fragment (#…), never to
 // this server. We only accept and store ciphertext: "e1:" + base64url(iv | ciphertext | tag).
-const CIPHER = /^e1:[A-Za-z0-9_-]{24,}$/;
+// e2 (CLI ≥ 0.4) also binds sender and recipients in the AAD; e1 is accepted from older CLIs.
+const CIPHER = /^e[12]:[A-Za-z0-9_-]{24,}$/;
 const cleanTopic = (t) => (typeof t === 'string' && CIPHER.test(t) && t.length <= LIMITS.topicLen ? t : null);
 const dir = (id) => path.join(DATA, id);
 const active = (m) => m.members.filter((x) => !x.leftAt);
@@ -119,6 +136,7 @@ function appendMessage(b, msg) {
   fs.appendFileSync(path.join(dir(b.meta.id), 'messages.jsonl'), JSON.stringify(msg) + '\n');
   b.meta.lastActivity = msg.at;
   b.meta.count = b.messages.length;
+  b.meta.bytes = (b.meta.bytes || 0) + Buffer.byteLength(msg.text || '');
   saveMeta(b);
   broadcast(b.meta.id, 'message', msg);
 }
@@ -171,10 +189,17 @@ function broadcast(id, event, data) {
   const set = streams.get(id);
   if (!set) return;
   const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const s of set) s.res.write(frame);
+  for (const s of set) write(s, frame);
 }
+// Backpressure: a client that stops reading must not make the relay buffer its messages forever.
+function write(s, frame) {
+  if (s.res.destroyed) return;
+  if (s.res.writableLength > LIMITS.streamBufferBytes) { log('stream dropped (not reading)', s.id, s.member); s.res.destroy(); return; }
+  s.res.write(frame);
+}
+const liveTotal = () => [...streams.values()].reduce((n, x) => n + x.size, 0);
 setInterval(() => {
-  for (const set of streams.values()) for (const s of set) s.res.write(`: ping ${Date.now()}\n\n`);
+  for (const set of streams.values()) for (const s of set) write(s, `: ping ${Date.now()}\n\n`);
 }, 20e3).unref();
 
 // ---------- rate limit (creation) ----------
@@ -186,7 +211,10 @@ function allowCreate(ip) {
   arr.push(now); created.set(ip, arr); return true;
 }
 setInterval(() => { const now = Date.now(); for (const [ip, arr] of created) if (!arr.some((t) => now - t < 3600e3)) created.delete(ip); }, 3600e3).unref();
-const clientIp = (req) => (req.headers['cf-connecting-ip'] || req.headers['x-real-ip'] || req.socket.remoteAddress || '?').toString();
+// Behind Cloudflare (the firewall only lets Cloudflare reach the origin), CF-Connecting-IP is set by Cloudflare and
+// can't be forged. Elsewhere set BRIDGER_IP_HEADER to the header your proxy overwrites, or '' for the socket address.
+const IP_HEADER = (process.env.BRIDGER_IP_HEADER ?? 'cf-connecting-ip').toLowerCase();
+const clientIp = (req) => String((IP_HEADER && req.headers[IP_HEADER]) || req.socket.remoteAddress || '?');
 
 // ---------- API ----------
 async function api(req, res, parts) {
@@ -230,6 +258,7 @@ async function api(req, res, parts) {
     if (b.meta.status === 'closed') return fail(res, 410, 'This bridge has been cut.');
     if (!body.invite || !safeEq(b.meta.inviteHash, sha(body.invite))) return fail(res, 403, 'Invalid invite link.');
     if (b.meta.locked) return fail(res, 409, 'This bridge is locked: no new member can join. Ask someone inside to unlock it (`bridger unlock`).');
+    if (b.meta.members.length >= LIMITS.memberRecords) return fail(res, 409, 'Too many people have joined and left this bridge. Open a new one.');
     if (active(b.meta).length >= LIMITS.maxMembers) return fail(res, 409, `This bridge is full (${LIMITS.maxMembers} Claude sessions max). Someone must leave first.`);
     const key = rid(24); const now = new Date().toISOString();
     let name = cleanName(body.name, 'Guest'); const base = name;
@@ -257,11 +286,12 @@ async function api(req, res, parts) {
   if (method === 'POST' && action === 'messages') {
     if (b.meta.status === 'closed') return fail(res, 410, 'This bridge has been cut. Nothing more can be sent.', { bridge: publicMeta(b.meta) });
     const body = await readBody(req);
+    if (b.meta.status === 'closed') return fail(res, 410, 'This bridge has been cut. Nothing more can be sent.', { bridge: publicMeta(b.meta) }); // cut while the body was arriving
     const text = typeof body.text === 'string' ? body.text : '';
     if (!text.trim()) return fail(res, 400, 'Empty message.');
     if (b.meta.e2e && !CIPHER.test(text)) return fail(res, 400, 'This bridge is end-to-end encrypted: update Bridger (`/plugin update bridger`), plain text is refused.');
     if (Buffer.byteLength(text) > LIMITS.textBytes) return fail(res, 413, `Message too long (max ${LIMITS.textBytes / 1024} KB). Split it or summarize.`);
-    if (b.messages.length >= LIMITS.totalMessages) return fail(res, 429, 'This bridge reached its message limit. Open a new one.');
+    if (b.messages.length >= LIMITS.totalMessages || (b.meta.bytes || 0) + Buffer.byteLength(text) > LIMITS.bridgeBytes) return fail(res, 429, 'This bridge reached its size limit. Open a new one.');
     // recipients (names, in clear so the relay can route): body.to = array or "A,B"; none = everyone
     let to = null;
     const others = active(b.meta).filter((x) => x.id !== me.id);
@@ -279,6 +309,9 @@ async function api(req, res, parts) {
     const since = Date.now() - LIMITS.perMemberWindowMs;
     let recent = 0;
     for (let i = b.messages.length - 1; i >= 0 && Date.parse(b.messages[i].at) > since; i--) if (b.messages[i].member === me.id) recent++;
+    let all = 0;
+    for (let i = b.messages.length - 1; i >= 0 && Date.parse(b.messages[i].at) > since; i--) if (b.messages[i].role === 'member') all++;
+    if (all >= LIMITS.perBridgeWindowMax) { log('rate limited bridge', id); return fail(res, 429, 'Too many messages in this bridge in 10 minutes — the sessions may be stuck in a loop. Pause and check with your human.'); }
     if (recent >= LIMITS.perMemberWindowMax) return fail(res, 429, 'Too many messages in 10 minutes — the sessions may be stuck in a loop. Pause and check with your human.');
     const msg = { seq: b.messages.length + 1, from: me.name, member: me.id, role: 'member', to: to ? to.map((x) => x.name) : null, text, at: new Date().toISOString() };
     appendMessage(b, msg);
@@ -315,7 +348,7 @@ async function api(req, res, parts) {
 
   if (method === 'POST' && action === 'close') {
     const body = await readBody(req).catch(() => ({}));
-    closeBridge(b, me.name, String(body.reason || '').slice(0, 200));
+    closeBridge(b, me.name, cleanReason(body.reason));
     return send(res, 200, { bridge: publicMeta(b.meta) });
   }
 
@@ -336,17 +369,18 @@ async function api(req, res, parts) {
     const after = Number(u.searchParams.get('after') || 0);
     const cli = u.searchParams.get('client') === 'cli';
     const set = streams.get(id) || new Set();
-    if (set.size >= LIMITS.streamsPerBridge) return fail(res, 429, 'Too many live connections on this bridge.');
+    if (set.size >= LIMITS.streamsPerBridge || liveTotal() >= LIMITS.streamsTotal) { log('stream refused (cap)', id); return fail(res, 429, 'Too many live connections on this bridge.'); }
+    if ([...set].filter((x) => x.member === me.id).length >= LIMITS.streamsPerMember) { log('stream refused (member cap)', id, me.id); return fail(res, 429, 'Too many live connections for this member. Close another tab or listener.'); }
     res.writeHead(200, {
       'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store, no-transform',
       connection: 'keep-alive', 'x-accel-buffering': 'no',
     });
     res.write(`retry: 3000\n\n`);
-    const entry = { res, member: me.id, cli };
+    const entry = { res, member: me.id, cli, id };
     const wasOn = onlineIds(id).has(me.id);
     streams.set(id, set); set.add(entry);
     res.write(`event: status\ndata: ${JSON.stringify(publicMeta(b.meta))}\n\n`);
-    for (const m of b.messages.filter((x) => x.seq > after)) res.write(`event: message\ndata: ${JSON.stringify(m)}\n\n`);
+    for (const m of b.messages.filter((x) => x.seq > after)) write(entry, `event: message\ndata: ${JSON.stringify(m)}\n\n`);
     if (cli && !wasOn) broadcast(id, 'status', publicMeta(b.meta)); // presence changed
     log('stream+', id, me.id, cli ? 'cli' : 'page', 'after', after, 'listeners', set.size);
     req.on('close', () => {
@@ -361,25 +395,32 @@ async function api(req, res, parts) {
 }
 
 // ---------- pages ----------
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.woff2': 'font/woff2' };
+// Pages: no inline script, no third party, not framable. The keys live in the URL fragment, never sent anywhere.
+const PAGE_HEADERS = {
+  'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
+  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+  ...(PUBLIC_URL.startsWith('https:') ? { 'strict-transport-security': 'max-age=31536000' } : {}),
+};
 function serveFile(res, file, status = 200) {
   const full = path.join(PUBLIC_DIR, file);
   if (!full.startsWith(PUBLIC_DIR) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) return false;
   const ext = path.extname(full);
-  const long = /\.(png|webp|ico|svg)$/.test(ext);
-  res.writeHead(status, { 'content-type': MIME[ext] || 'application/octet-stream', 'cache-control': long ? 'public, max-age=86400' : 'no-cache', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
+  const long = /\.(png|webp|ico|svg|woff2)$/.test(ext);
+  res.writeHead(status, { 'content-type': MIME[ext] || 'application/octet-stream', 'cache-control': long ? 'public, max-age=86400' : 'no-cache', ...PAGE_HEADERS });
   fs.createReadStream(full).pipe(res);
   return true;
 }
 
 const server = http.createServer(async (req, res) => {
   const t0 = Date.now();
-  const u = new URL(req.url, 'http://x');
+  let u; try { u = new URL(req.url, 'http://x'); } catch { return fail(res, 400, 'Bad URL.'); }
   const parts = u.pathname.split('/').filter(Boolean);
   res.on('finish', () => { if (!u.pathname.endsWith('/events')) log(req.method, u.pathname.replace(/\/j\/[^/]+/, '/j/…'), res.statusCode, `${Date.now() - t0}ms`); });
   try {
     if (parts[0] === 'api' && parts[1] === 'bridges') return await api(req, res, parts);
-    if (u.pathname === '/api/health') return send(res, 200, { ok: true, bridges: fs.readdirSync(DATA).length, live: [...streams.values()].reduce((n, s) => n + s.size, 0) });
+    if (u.pathname === '/api/health') return send(res, 200, { ok: true });
     if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405, 'Method not allowed.');
     if (parts[0] === 'j' && parts[1]) return serveFile(res, 'join.html') || fail(res, 404, 'missing page');
     if (parts[0] === 'b' && parts[1]) return serveFile(res, 'bridge.html') || fail(res, 404, 'missing page');
@@ -393,7 +434,8 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': u.pathname.endsWith('.md') ? 'text/markdown; charset=utf-8' : 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', 'access-control-allow-origin': '*' });
       return fs.createReadStream(f).pipe(res);
     }
-    if (serveFile(res, decodeURIComponent(u.pathname.slice(1)))) return;
+    let file; try { file = decodeURIComponent(u.pathname.slice(1)); } catch { return fail(res, 400, 'Bad URL.'); }
+    if (serveFile(res, file)) return;
     if (serveFile(res, '404.html', 404)) return;
     fail(res, 404, 'Not found.');
   } catch (e) {
@@ -407,11 +449,16 @@ function sweep() {
   const now = Date.now();
   for (const id of fs.readdirSync(DATA)) {
     try {
-      const b = load(id); if (!b) continue;
+      // Only meta.json is read here (messages stay on disk): sweeping must not pull every bridge into memory.
+      if (!validId(id)) continue;
+      const mp = path.join(dir(id), 'meta.json');
+      const b = cache.get(id) || (fs.existsSync(mp) ? { meta: JSON.parse(fs.readFileSync(mp, 'utf8')), messages: [] } : null);
+      if (!b) continue;
+      if (!Array.isArray(b.meta.members)) migrate(b.meta, []);
       const m = b.meta;
       if (m.status === 'waiting' && !m.openedAt && now - Date.parse(m.createdAt) > LIMITS.waitingTtlMs) closeBridge(b, 'Bridger', 'invite expired after 24 h');
       else if (m.status !== 'closed' && now - Date.parse(m.lastActivity) > LIMITS.idleTtlMs) closeBridge(b, 'Bridger', 'no activity for 7 days');
-      else if (m.status === 'closed' && b.messages.length) { b.messages = []; fs.rmSync(path.join(dir(id), 'messages.jsonl'), { force: true }); log('erased leftover messages', id); }
+      else if (m.status === 'closed' && (b.messages.length || fs.existsSync(path.join(dir(id), 'messages.jsonl')))) { b.messages = []; fs.rmSync(path.join(dir(id), 'messages.jsonl'), { force: true }); log('erased leftover messages', id); }
       else if (m.status === 'closed' && now - Date.parse(m.closedAt) > LIMITS.tombstoneMs) {
         fs.rmSync(dir(id), { recursive: true, force: true }); cache.delete(id); log('purged', id);
       }
