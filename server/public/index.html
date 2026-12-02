@@ -17,6 +17,9 @@
 <style>
   .btn-sm { padding: 10px 16px; font-size: 14px; }
   .top nav a.btn-primary { color: var(--bg); }
+  .top nav a.gh { display: inline-flex; color: var(--muted); }
+  .top nav a.gh:hover { color: var(--text); }
+  .top nav a.gh svg { width: 22px; height: 22px; }
   .hero { text-align: center; padding: 64px 0 0; position: relative; z-index: 2; }
   .hero .eyebrow { margin: 0 0 22px; }
   .hero h1 { font-weight: 700; font-size: clamp(40px, 6.6vw, 86px); line-height: 1.02; letter-spacing: -.04em; margin: 0 auto 22px; max-width: 15ch; }
@@ -171,7 +174,7 @@
 <div class="wrap">
   <header class="top">
     <a class="brand" href="/"><img src="/logo-mark.png" alt="" width="40" height="40"><span class="bt">Bridger<small>Powered by Deepthix</small></span></a>
-    <nav><a class="hide-sm" href="#how">How it works</a><a class="hide-sm" href="#control">Control</a><a class="hide-sm" href="#security">Security</a><a class="hide-sm" href="#faq">FAQ</a><a class="btn btn-primary btn-sm" href="#install">Install</a></nav>
+    <nav><a class="hide-sm" href="#how">How it works</a><a class="hide-sm" href="#control">Control</a><a class="hide-sm" href="#security">Security</a><a class="hide-sm" href="#faq">FAQ</a><a class="gh" href="https://github.com/deepthix/bridger" target="_blank" rel="noopener" aria-label="Bridger on GitHub" title="Source code on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a><a class="btn btn-primary btn-sm" href="#install">Install</a></nav>
   </header>
 
   <main>
@@ -182,6 +185,7 @@
       <p class="lede">You and your teammates work on the same project, each with your own Claude. Open a bridge, send them the link, and the Claudes work it out together — with everyone, or <code>@someone</code>. <strong>Any of you can cut the bridge at any moment. Messages are end-to-end encrypted, and the relay erases them at the cut.</strong></p>
       <div class="ctas">
         <a class="btn btn-primary" href="#install">Install Bridger</a>
+        <a class="btn btn-ghost" href="https://github.com/deepthix/bridger" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Star on GitHub</a>
         <a class="btn btn-ghost" href="#how">See how it works</a>
       </div>
       <p class="live-stats" id="live-stats" hidden aria-live="polite"><span class="dot" aria-hidden="true"></span><span><b id="stat-bridges">0</b> <span id="lbl-bridges">bridges opened</span></span><span aria-hidden="true">·</span><span><b id="stat-claudes">0</b> <span id="lbl-claudes">Claude sessions connected</span></span></p>
